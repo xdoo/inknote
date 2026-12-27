@@ -65,12 +65,61 @@ Works offline, installs to your home screen, and syncs automatically across all 
 Open https://inknote.pages.dev in Safari → **Share → Add to Home Screen**. Rotation, split view and Stage Manager resize automatically.
 
 ## Run locally
+
+Use Node.js 22 or later with npm. GitHub Actions uses Node.js 22. Run these
+commands from the repository root. The first command needs access to the npm
+registry to install the versions in `package-lock.json`.
+
 ```bash
-npm install
+npm ci
 npm run db:local
 npm run dev
 ```
-Open http://localhost:8801.
+
+Open http://localhost:8801. Wrangler serves the frontend and Pages Functions on
+the same origin. `db:local` initializes the local D1 database using `schema.sql`.
+The schema can be applied again without deleting existing data. Wrangler stores
+local database state in `.wrangler/`. Notes and sessions also use browser storage
+specific to the origin, so use the same hostname and port between sessions.
+
+Email signup, login and sync use local D1. For optional Google sign-in, create a
+`.dev.vars` file next to `wrangler.toml` with
+`GOOGLE_CLIENT_ID=your-web-client-id`, authorize `http://localhost:8801` as a
+JavaScript origin for the OAuth client, and restart Wrangler. Google sign-in and
+Drive integration require internet access and the Google configuration below.
+
+To preview the offline frontend with Python 3, run
+`python3 -m http.server 8801 --bind 127.0.0.1 --directory public`. Use this in a
+separate session from Wrangler. Signup, login and sync require Wrangler.
+
+### Checks
+
+- Run `npm run check` in a POSIX shell to syntax-check the JavaScript under
+  `public/` and `functions/`. This works before installing dependencies.
+- With Wrangler running, run `curl -fsS http://localhost:8801/api/config`. Expect
+  `{"googleClientId":null}` when Google is unconfigured.
+- In the browser, create a handwritten note and a quick note, reload, and confirm
+  both persist. Create a local email account, then sign in with the same account
+  in a second browser profile and confirm the notes appear there. Use browser
+  offline mode after the service worker has installed and confirm you can reopen
+  a previously loaded note and save edits.
+- The baseline contains no automated test suite or lint command. The GitHub
+  Actions workflow installs dependencies and deploys to Cloudflare Pages.
+
+### Baseline and verification
+
+The original revision is `203f743be88dff3ddc00779611c11064e016108f`.
+This workspace has a verified full-history bundle at
+`.baseline/inknote-baseline-203f743.bundle`. From the repository root, clone it
+with `git clone .baseline/inknote-baseline-203f743.bundle ../inknote-baseline`.
+
+JavaScript syntax checks passed with Node.js 24. Applying the schema twice to
+an in-memory SQLite database succeeded. A direct Pages Function smoke check
+using SQLite verified API configuration, email signup, login, writing and
+reading a sync item, and logout. Wrangler and browser checks remain pending
+because this verification environment could neither resolve the npm registry nor
+open a local listening socket. Google sign-in, Drive and the Cloudflare
+deployment were also left untested.
 
 ### Lernbereiche und Lernmaterialien lokal prüfen
 
