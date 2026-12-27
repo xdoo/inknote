@@ -66,6 +66,36 @@ export function promptDialog(title, value = '', { placeholder = '', ok = 'Save' 
   });
 }
 
+export function learningAreaDialog(folder) {
+  return dialog((box, done) => {
+    const field = (label, value, placeholder) => {
+      const input = h('input', { class: 'input', value, placeholder, required: true, maxlength: 120 });
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      return [h('label', {}, label, input), input];
+    };
+    const [yearLabel, year] = field('School year', folder?.learningArea.schoolYear, 'e.g. 2026/27');
+    const [subjectLabel, subject] = field('Subject', folder?.learningArea.subject, 'e.g. Biology');
+    const [topicLabel, topic] = field('Lesson topic', folder?.name, 'e.g. Cell structure');
+    const title = folder ? 'Edit learning area' : 'New learning area';
+    box.setAttribute('aria-label', title);
+    box.addEventListener('keydown', (e) => { if (e.key === 'Escape') done(null); });
+    box.append(h('h3', {}, title),
+      h('form', { onSubmit: (e) => {
+        e.preventDefault();
+        const empty = [year, subject, topic].find((input) => !input.value.trim());
+        if (empty) {
+          empty.setCustomValidity('Enter a value for this field.');
+          empty.reportValidity();
+          return;
+        }
+        done({ name: topic.value.trim(), learningArea: { schoolYear: year.value.trim(), subject: subject.value.trim() } });
+      } }, yearLabel, subjectLabel, topicLabel,
+      h('div', { class: 'dialog-actions' },
+        h('button', { type: 'button', class: 'btn', onClick: () => done(null) }, 'Cancel'),
+        h('button', { type: 'submit', class: 'btn primary' }, folder ? 'Save' : 'Create'))));
+  });
+}
+
 export function confirmDialog(title, message, { ok = 'Delete', danger = true } = {}) {
   return dialog((box, done) => {
     box.append(

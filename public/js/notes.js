@@ -138,8 +138,7 @@ export async function purgeTrash() {
 }
 
 export async function deleteSubject(s) {
-  await db.del('subjects', s.id);
-  await db.put('tombstones', { id: 'subject:' + s.id, kind: 'subject', itemId: s.id, updated: Date.now() });
+  await db.removeSubject(s.id);
   localChanged();
 }
 

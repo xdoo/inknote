@@ -2,7 +2,7 @@
 // UI; the sync engine copies changes to and from the cloud in the background.
 //   notes      – lightweight metadata for the library (title, folder, thumb…)
 //   bodies     – the heavy part of a note (pages, items, recordings)
-//   subjects   – folders
+//   subjects   – folders and learning areas
 //   assets     – binary blobs (images, PDF page renders, audio, fonts)
 //   tombstones – deletions waiting to be synced
 //   bases      – ids each note had at its last sync (for merging offline edits)
@@ -47,6 +47,25 @@ export const db = {
   async get(name, id) { return wrap((await store(name)).get(id)); },
   async put(name, value) { return wrap((await store(name, 'readwrite')).put(value)); },
   async del(name, id) { return wrap((await store(name, 'readwrite')).delete(id)); },
+  async removeSubject(id) {
+    const database = await open();
+    const tx = database.transaction(['subjects', 'notes', 'tombstones'], 'readwrite');
+    const committed = new Promise((resolve, reject) => {
+      tx.oncomplete = resolve;
+      tx.onabort = () => reject(tx.error);
+    });
+    const updated = Date.now();
+    const notes = tx.objectStore('notes');
+    const request = notes.getAll();
+    request.onsuccess = () => {
+      for (const note of request.result) {
+        if (note.subjectId === id) notes.put({ ...note, subjectId: null, updated: Math.max(updated, note.updated + 1) });
+      }
+    };
+    tx.objectStore('subjects').delete(id);
+    tx.objectStore('tombstones').put({ id: 'subject:' + id, kind: 'subject', itemId: id, updated });
+    await committed;
+  },
   async keys(name) { return wrap((await store(name)).getAllKeys()); },
   async clear(name) { return wrap((await store(name, 'readwrite')).clear()); },
 };

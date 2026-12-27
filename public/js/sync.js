@@ -188,7 +188,7 @@ async function push() {
     items.push({ kind: 'note', id: n.id, updated: n.updated, deleted: 0, data: serverMeta(n), body_key: bodyKey, base: n.syncedUpdated, _n: n });
   }
   for (const s of await db.all('subjects')) {
-    if ((s.updated || 1) !== s.syncedUpdated) items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order }, _s: s });
+    if ((s.updated || 1) !== s.syncedUpdated) items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order, learningArea: s.learningArea }, _s: s });
   }
   // my fonts (Google fonts list + uploaded font files) follow the account
   if (fontsDirty()) {
