@@ -72,6 +72,23 @@ npm run dev
 ```
 Open http://localhost:8801.
 
+### Lernmaterialien lokal prüfen
+
+Nach dem lokalen Start unter **Lernbereiche** ein Schuljahr, ein Fach und ein
+Unterrichtsthema anlegen. Im Thema unter **Lernmaterialien** über
+**Lernmaterial anlegen** einen Titel und eine Kategorie speichern. Das Menü
+eines Materials bietet **Bearbeiten** und **Löschen**. Zugeordnete Notizen
+erscheinen im Abschnitt **Notizen**.
+
+Nach dem Neuladen muss das Material mit seinem aktuellen Titel und seiner
+Kategorie sichtbar sein. Für den Synchronisierungstest mit demselben lokalen
+Konto zwei Browserprofile anmelden. Anlegen, Bearbeiten und Löschen jeweils
+im anderen Profil nach der Synchronisierung kontrollieren.
+
+`npm test` prüft die Lernbereichshierarchie, die Speicherung, die
+Wiederherstellung aus Sicherungen und die Synchronisierung mit einer
+simulierten API.
+
 ## Deploy your own (Cloudflare Pages + D1)
 1. `npx wrangler d1 create inknote` and put the id in `wrangler.toml`
 2. `npm run db:remote`

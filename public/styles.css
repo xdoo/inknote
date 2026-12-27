@@ -895,3 +895,8 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 .learning-chevron svg { width: 18px; height: 18px; }
 .learning-topic[aria-expanded="true"] .learning-chevron { transform: rotate(90deg); }
 .learning-path { margin: 4px 0; overflow-wrap: anywhere; }
+
+.topic-section-title { margin: 0 0 12px; font-size: 19px; }
+.topic-materials { margin-bottom: 24px; }
+.topic-materials .topic-section-title { margin-bottom: 0; }
+.material-label { min-width: 0; overflow-wrap: anywhere; }

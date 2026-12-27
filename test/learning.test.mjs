@@ -114,6 +114,43 @@ test('cascade deletion preserves active and trashed notes and existing folders',
   await assertHierarchy([second]);
 });
 
+function saveMaterial(id, parentId, category, name = id, edit = false) {
+  return saveLearningNode({ id, name, learningArea: { kind: 'material', parentId, category } }, edit);
+}
+
+test('manages materials only within their topic and includes them in backups', async () => {
+  await add('year', 'year', null);
+  await add('subject', 'subject', 'year');
+  const topic = await add('topic', 'topic', 'subject');
+  const other = await add('other', 'topic', 'subject');
+  await assert.rejects(saveMaterial('invalid', 'subject', 'Schulbuch'), /übergeordnete/);
+  await assert.rejects(saveMaterial('invalid', topic.id, 'Unbekannt'), /Kategorie/);
+  await assert.rejects(saveMaterial('invalid', topic.id, 'Schulbuch', '  '), /Name/);
+  await saveMaterial('book', topic.id, 'Schulbuch', '  Kapitel 3  ');
+  await saveMaterial('exercise', other.id, 'Übungsaufgabe');
+  const edited = await saveMaterial('book', other.id, 'Hefteintrag', 'Zusammenfassung', true);
+  assert.equal(edited.learningArea.parentId, topic.id);
+  let tree = learningTree(await db.allSubjects());
+  assert.deepEqual(tree.children(topic), [edited]);
+  assert.equal(tree.paths.has(edited.id), false);
+  assert.deepEqual(await db.all('notes'), []);
+
+  const backup = await buildBackup();
+  await reset();
+  await importFile(backup);
+  tree = learningTree(await db.allSubjects());
+  assert.equal(tree.children(topic)[0].name, 'Zusammenfassung');
+  assert.equal(tree.children(topic)[0].learningArea.category, 'Hefteintrag');
+
+  await deleteSubject(edited);
+  assert.deepEqual(learningTree(await db.allSubjects()).children(topic), []);
+  await assert.rejects(saveMaterial(edited.id, topic.id, 'Schulbuch', 'Gelöscht', true));
+  assert.equal((await db.get('tombstones', 'subject:book')).itemId, 'book');
+  await deleteSubject({ id: 'subject' });
+  assert.equal(await db.get('subjects', 'exercise'), undefined);
+  assert.equal((await db.get('tombstones', 'subject:exercise')).itemId, 'exercise');
+});
+
 test('backs up and restores the complete hierarchy, including empty nodes', async () => {
   const years = await makeHierarchy();
   const topic = years[0] + ':Biologie:Grundlagen';
@@ -164,6 +201,8 @@ test('sync sends and restores all three levels and propagates branch deletions',
   const years = await makeHierarchy();
   const topic = years[0] + ':Biologie:Grundlagen';
   const note = await createNote({ subjectId: topic, kind: 'quick' });
+  await saveMaterial('book', topic, 'Schulbuch', 'Kapitel 3');
+  await saveMaterial('exercise', topic, 'Übungsaufgabe');
   const remote = new Map();
   const blobs = new Map();
   let seq = 0;
@@ -208,7 +247,8 @@ test('sync sends and restores all three levels and propagates branch deletions',
   const syncA = await import('../public/js/sync.js?device=a');
   await syncA.syncNow();
   assert.equal(syncA.getStatus().state, 'synced');
-  assert.equal(remote.size, 15);
+  assert.equal(remote.size, 17);
+  assert.equal(remote.get('subject:book').data.learningArea.category, 'Schulbuch');
   assert.deepEqual(remote.get('subject:' + topic).data.learningArea, { kind: 'topic', parentId: years[0] + ':Biologie' });
 
   await reset();
@@ -219,10 +259,19 @@ test('sync sends and restores all three levels and propagates branch deletions',
   await assertHierarchy(years);
   assert.equal((await db.get('notes', note.id)).subjectId, topic);
 
+  assert.equal((await db.get('subjects', 'book')).name, 'Kapitel 3');
+  await saveMaterial('book', topic, 'Hefteintrag', 'Zusammenfassung', true);
+  await deleteSubject({ id: 'exercise' });
+  await syncB.syncNow();
+  assert.equal(remote.get('subject:book').data.name, 'Zusammenfassung');
+  assert.equal(remote.get('subject:book').data.learningArea.category, 'Hefteintrag');
+  assert.equal(remote.get('subject:exercise').deleted, 1);
+
   await deleteSubject({ id: years[0] });
   await syncB.syncNow();
   assert.equal(syncB.getStatus().state, 'synced');
   assert.equal(remote.get('subject:' + topic).deleted, 1);
+  assert.equal(remote.get('subject:book').deleted, 1);
   assert.equal(remote.get('note:' + note.id).data.subjectId, null);
   assert.deepEqual(await db.all('tombstones'), []);
 

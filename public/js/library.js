@@ -8,14 +8,14 @@ import {
   createNote, trashNote, restoreNote, deleteForever, purgeTrash, duplicateNote, exportNoteFile, exportBackup,
   importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, saveLearningNode, deleteSubject, newPage, defaultTitle,
 } from './notes.js';
-import { menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
-import { learningTree, LEARNING_CHILD } from './learning.js';
+import { dialog, menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
+import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES } from './learning.js';
 import { SIZES } from './templates.js';
 import { templateGallery, templateCard } from './gallery.js';
 import { saveToDrive, backupToDrive, restoreFromDrive, driveInfo } from './drive.js';
 import { account, onStatus, signIn, signUp, signOut, updateName, deleteAccount, syncNow, getStatus, signInGoogle, serverConfig } from './sync.js';
 
-const LEARNING_LABELS = { year: 'Schuljahr', subject: 'Fach', topic: 'Unterrichtsthema' };
+const LEARNING_LABELS = { year: 'Schuljahr', subject: 'Fach', topic: 'Unterrichtsthema', material: 'Lernmaterial' };
 
 const NOTE_TABS = ['all', 'recent', 'fav', 'unfiled'];
 // "13 Oct, 2026"
@@ -178,7 +178,9 @@ export class Library {
         h('button', { class: 'tab' + (this.view === v ? ' on' : ''), role: 'tab', onClick: () => this.go(v) }, l))) : null));
     if (this.view === 'trash') main.append(h('p', { class: 'muted pad-x' }, 'Notes stay here for 30 days, then they are deleted for good.'));
     this.grid = h('div', { class: 'grid' + (settings.libView === 'list' ? ' list' : '') + (this.selecting ? ' selecting' : '') });
-    main.append(h('div', { class: 'grid-wrap' }, this.grid));
+    main.append(h('div', { class: 'grid-wrap' }, folder?.learningArea ? this.renderMaterials(folder) : null,
+      folder?.learningArea ? h('section', { 'aria-labelledby': 'topic-notes', lang: 'de' },
+        h('h2', { id: 'topic-notes', class: 'topic-section-title' }, 'Notizen'), this.grid) : this.grid));
     if (this.selecting) {
       this.pickBar = h('div', { class: 'pick-bar' });
       main.append(this.pickBar);
@@ -222,6 +224,21 @@ export class Library {
 
   folderLabel(folder) {
     return [...(this.learning.paths.get(folder.id) || []), folder.name].join(' / ');
+  }
+
+  renderMaterials(topic) {
+    const materials = this.learning.children(topic);
+    return h('section', { class: 'topic-materials', 'aria-labelledby': 'topic-materials', lang: 'de' },
+      h('div', { class: 'row wrap' },
+        h('h2', { id: 'topic-materials', class: 'grow topic-section-title' }, 'Lernmaterialien'),
+        h('button', { class: 'btn', onClick: () => this.editLearningNode(topic) }, 'Lernmaterial anlegen')),
+      materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) =>
+        h('li', { class: 'set-card row' },
+          h('div', { class: 'grow material-label' },
+            h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category)),
+          h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + material.name,
+            html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }))))
+        : h('p', { class: 'muted' }, 'Noch keine Lernmaterialien vorhanden.'));
   }
 
   renderLearningAreas() {
@@ -703,20 +720,42 @@ export class Library {
   async editLearningNode(parent, existing) {
     const kind = existing?.learningArea.kind || (parent ? LEARNING_CHILD[parent.learningArea.kind] : 'year');
     const label = LEARNING_LABELS[kind];
-    const name = await promptDialog(label + (existing ? ' umbenennen' : ' anlegen'), existing?.name || '', {
-      ok: existing ? 'Speichern' : 'Anlegen', cancel: 'Abbrechen',
-    });
-    if (!name) return;
+    const material = kind === 'material';
+    const title = label + (existing ? (material ? ' bearbeiten' : ' umbenennen') : ' anlegen');
+    const actions = { ok: existing ? 'Speichern' : 'Anlegen', cancel: 'Abbrechen' };
+    const fields = material ? await this.materialDialog(title, existing, actions)
+      : { name: await promptDialog(title, existing?.name || '', actions) };
+    if (!fields?.name) return;
+    const { name, category } = fields;
     try {
-      await saveLearningNode(existing ? { id: existing.id, name } : {
-        id: uid(), name, color: FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length],
-        order: Date.now(), learningArea: { kind, parentId: parent?.id ?? null },
-      }, !!existing);
-      if (parent) this.expandedLearning.add(parent.id);
+      const entry = existing ? { id: existing.id, name } : {
+        id: uid(), name, order: Date.now(), learningArea: { kind, parentId: parent?.id ?? null },
+      };
+      if (material) entry.learningArea = { ...entry.learningArea, category };
+      else if (!existing) entry.color = FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length];
+      await saveLearningNode(entry, !!existing);
+      if (parent && !material) this.expandedLearning.add(parent.id);
       await this.refresh();
     } catch (error) {
       toast(error.message || 'Der Eintrag konnte nicht gespeichert werden.');
     }
+  }
+
+  materialDialog(title, existing, { ok, cancel }) {
+    return dialog((box, done) => {
+      box.setAttribute('aria-label', title);
+      box.lang = 'de';
+      const name = h('input', { class: 'input', value: existing?.name || '', required: true, pattern: '.*\\S.*' });
+      const category = h('select', { class: 'input' }, MATERIAL_CATEGORIES.map((label) => h('option', {}, label)));
+      category.value = existing?.learningArea.category || MATERIAL_CATEGORIES[0];
+      box.append(h('h3', {}, title), h('form', {
+        onSubmit: (e) => { e.preventDefault(); done({ name: name.value.trim(), category: category.value }); },
+        onKeydown: (e) => { if (e.key === 'Escape') done(null); },
+      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category),
+      h('div', { class: 'dialog-actions' },
+        h('button', { class: 'btn', type: 'button', onClick: () => done(null) }, cancel),
+        h('button', { class: 'btn primary', type: 'submit' }, ok))));
+    });
   }
 
   learningMenu(anchor, entry) {
@@ -724,10 +763,12 @@ export class Library {
     const child = LEARNING_CHILD[kind];
     menu(anchor, [
       child ? { label: LEARNING_LABELS[child] + ' anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
-      { label: 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
+      { label: kind === 'material' ? 'Bearbeiten' : 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
       { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {
-        const scope = child ? 'Untergeordnete Einträge werden ebenfalls gelöscht. ' : '';
-        if (!(await confirmDialog(`„${entry.name}“ löschen?`, scope + 'Notizen bleiben unter „Unfiled“ erhalten.',
+        const scope = kind === 'topic' ? 'Lernmaterialien in diesem Unterrichtsthema werden ebenfalls gelöscht. '
+          : child ? 'Untergeordnete Einträge werden ebenfalls gelöscht. ' : '';
+        const message = kind === 'material' ? null : scope + 'Notizen bleiben unter „Unfiled“ erhalten.';
+        if (!(await confirmDialog(`„${entry.name}“ löschen?`, message,
           { ok: 'Löschen', cancel: 'Abbrechen' }))) return;
         try {
           await deleteSubject(entry);
@@ -908,7 +949,7 @@ export class Library {
 
   set_backup() {
     return h('div', { class: 'set-body' },
-      h('p', { class: 'muted' }, 'A backup file contains every note, folder, learning area, image, PDF and recording. Keep one somewhere safe, or use it to move notes without an account.'),
+      h('p', { class: 'muted' }, 'A backup file contains every note, folder, learning area, learning material, image, PDF and recording. Keep one somewhere safe, or use it to move notes without an account.'),
       h('div', { class: 'row wrap' },
         h('button', { class: 'btn', onClick: () => exportBackup() }, h('span', { html: icons.download }), 'Export backup'),
         h('button', { class: 'btn', onClick: () => this.importNote() }, h('span', { html: icons.upload }), 'Import backup')),

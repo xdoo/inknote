@@ -7,7 +7,7 @@
 //   tombstones – deletions waiting to be synced
 //   bases      – ids each note had at its last sync (for merging offline edits)
 
-import { LEARNING_CHILD, legacyLearningParents } from './learning.js';
+import { LEARNING_CHILD, MATERIAL_CATEGORIES, legacyLearningParents } from './learning.js';
 
 const DB_NAME = 'inknote';
 const VERSION = 2;
@@ -105,20 +105,31 @@ export const db = {
       return [...byId.values()];
     });
   },
-  async saveLearningNode(entry, rename = false) {
+  async saveLearningNode(entry, edit = false) {
     return changeSubjects((entries, store) => {
       const byId = new Map(entries.map((item) => [item.id, item]));
       const current = byId.get(entry.id);
-      if (rename ? !current?.learningArea?.kind : current) throw new Error('Lernbereich wurde zwischenzeitlich geändert.');
-      const node = rename ? current.learningArea : entry.learningArea;
-      const parent = byId.get(node.parentId);
-      const parentKind = parent?.learningArea?.kind;
-      const valid = node.parentId === null ? node.kind === 'year'
-        : LEARNING_CHILD[parentKind] === node.kind && node.kind != null
-          && (parentKind !== 'subject' || byId.get(parent.learningArea.parentId)?.learningArea?.kind === 'year');
+      if (edit ? !current?.learningArea?.kind : current) throw new Error('Lernbereich wurde zwischenzeitlich geändert.');
+      const node = { ...(current || entry).learningArea };
+      if (!node.kind) throw new Error('Der Eintrag ist ungültig.');
+      let ancestor = node;
+      while (ancestor.parentId !== null) {
+        const parent = byId.get(ancestor.parentId)?.learningArea;
+        if (!parent || LEARNING_CHILD[parent.kind] !== ancestor.kind) break;
+        ancestor = parent;
+      }
       const name = entry.name.trim();
-      if (!valid || !name) throw new Error('Der Name oder der übergeordnete Eintrag ist ungültig.');
-      const saved = { ...(current || entry), name, updated: Math.max(Date.now(), (current?.updated || 0) + 1) };
+      if (ancestor.kind !== 'year' || ancestor.parentId !== null || !name) {
+        throw new Error('Der Name oder der übergeordnete Eintrag ist ungültig.');
+      }
+      if (node.kind === 'material') {
+        const category = entry.learningArea?.category;
+        if (!MATERIAL_CATEGORIES.includes(category)) throw new Error('Die Kategorie ist ungültig.');
+        node.category = category;
+      }
+      const saved = {
+        ...(current || entry), name, learningArea: node, updated: Math.max(Date.now(), (current?.updated || 0) + 1),
+      };
       store.put(saved);
       return saved;
     });

@@ -1,5 +1,6 @@
 // Learning nodes share the folder store and sync format. Only topics hold notes.
-export const LEARNING_CHILD = { year: 'subject', subject: 'topic' };
+export const LEARNING_CHILD = { year: 'subject', subject: 'topic', topic: 'material' };
+export const MATERIAL_CATEGORIES = ['Schulbuch', 'Hefteintrag', 'Übungsaufgabe', 'Schulaufgabe', 'Stegreifaufgabe', 'Sonstiges'];
 
 export function learningTree(entries) {
   const groups = new Map();

@@ -148,8 +148,8 @@ export async function saveSubject(s) {
   localChanged();
 }
 
-export async function saveLearningNode(entry, rename) {
-  const saved = await db.saveLearningNode(entry, rename);
+export async function saveLearningNode(entry, edit) {
+  const saved = await db.saveLearningNode(entry, edit);
   localChanged();
   return saved;
 }

@@ -41,7 +41,7 @@ export function menu(anchor, items) {
   return popover(anchor, list);
 }
 
-function dialog(build) {
+export function dialog(build) {
   return new Promise((resolve) => {
     const done = (v) => { wrap.remove(); resolve(v); };
     const box = h('div', { class: 'dialog', role: 'dialog' });
