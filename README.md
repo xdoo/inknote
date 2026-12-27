@@ -75,13 +75,14 @@ Open http://localhost:8801.
 ### Lernbereiche und Lernmaterialien lokal prüfen
 
 Nach dem lokalen Start unter **Lernbereiche** ein Schuljahr und darin ein
-Fach anlegen. Unter dem Fachnamen **Notiz anlegen** wählen, die Notiz
-bearbeiten und zur Bibliothek zurückkehren. Die Notiz muss im selben Fach
-stehen. Zurück im Baum muss der Notizzähler um eins gestiegen sein.
+Fach anlegen. Neben der Überschrift **Notizen** auf **Notiz anlegen** klicken,
+die Notiz bearbeiten und zur Bibliothek zurückkehren. Die Notiz muss im selben
+Fach stehen. Zurück im Baum muss der Notizzähler um eins gestiegen sein.
 
-Unter **Lernmaterialien** über **Lernmaterial anlegen** einen Titel und eine
-Kategorie speichern. Das Menü eines Materials bietet **Bearbeiten** und
-**Löschen**. Der Baum zeigt auch die Anzahl der Lernmaterialien pro Fach.
+Neben der Überschrift **Lernmaterialien** auf **Lernmaterial anlegen** klicken
+und einen Titel und eine Kategorie speichern. Das Menü eines Materials bietet
+**Bearbeiten** und **Löschen**. Der Baum zeigt auch die Anzahl der
+Lernmaterialien pro Fach.
 
 Wer bereits einem Unterrichtsthema zugeordnete Einträge hat, findet sie nach
 dem Update im zugehörigen Fach mit dem Hinweis **Bisheriges Thema**. Auch

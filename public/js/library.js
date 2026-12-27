@@ -179,15 +179,13 @@ export class Library {
       folder?.learningArea ? h('p', { class: 'learning-path muted' }, this.learning.paths.get(folder.id).join(' / ')) : null,
       h('h1', {}, folder ? h('span', { class: 'fdot big', style: { background: folder.color } }) : null, title,
         folder ? h('button', { class: 'icon-btn title-more', 'aria-label': folder.learningArea ? 'Optionen für Fach' : 'Folder options', html: icons.more, onClick: (e) => this.folderMenu(e.currentTarget, folder) }) : null),
-      folder?.learningArea ? h('button', { class: 'btn primary subject-note-action', lang: 'de',
-        onClick: () => this.create({ subjectId: folder.id }) }, 'Notiz anlegen') : null,
       tabs ? h('div', { class: 'tabs', role: 'tablist' }, [['all', 'All Notes'], ['recent', 'Recents'], ['fav', 'Favorites'], ['unfiled', 'Unfiled']].map(([v, l]) =>
         h('button', { class: 'tab' + (this.view === v ? ' on' : ''), role: 'tab', onClick: () => this.go(v) }, l))) : null));
     if (this.view === 'trash') main.append(h('p', { class: 'muted pad-x' }, 'Notes stay here for 30 days, then they are deleted for good.'));
     this.grid = h('div', { class: 'grid' + (settings.libView === 'list' ? ' list' : '') + (this.selecting ? ' selecting' : '') });
     main.append(h('div', { class: 'grid-wrap' }, folder?.learningArea ? this.renderMaterials(folder) : null,
       folder?.learningArea ? h('section', { 'aria-labelledby': 'subject-notes' },
-        h('h2', { id: 'subject-notes', class: 'subject-section-title subject-section-header', lang: 'de' }, 'Notizen'),
+        this.subjectSectionHeader('subject-notes', 'Notizen', 'Notiz anlegen', () => this.create({ subjectId: folder.id })),
         this.grid) : this.grid));
     if (this.selecting) {
       this.pickBar = h('div', { class: 'pick-bar' });
@@ -203,7 +201,8 @@ export class Library {
     return h('header', { class: 'lib-top' }, menuBtn, h('div', { class: 'grow' }), extra,
       h('button', { class: 'icon-btn top-ico', title: 'Sync & account', 'aria-label': 'Sync & account', html: icons.nBell, onClick: (e) => this.statusPop(e.currentTarget) }),
       h('button', { class: 'icon-btn top-ico', title: 'More', 'aria-label': 'More', html: icons.nMore, onClick: (e) => this.viewMenu(e.currentTarget) }),
-      h('button', { class: 'new-btn', onClick: (e) => this.newMenu(e.currentTarget) }, h('span', { html: icons.plus }), 'New'));
+      this.view === 'learning' ? null : h('button', { class: 'new-btn', onClick: (e) => this.newMenu(e.currentTarget) },
+        h('span', { html: icons.plus }), 'New'));
   }
 
   statusPop(anchor) {
@@ -234,12 +233,16 @@ export class Library {
     return [...(this.learning.paths.get(folder.id) || []), folder.name].join(' / ');
   }
 
+  subjectSectionHeader(id, title, action, onClick) {
+    return h('div', { class: 'row subject-section-header', lang: 'de' },
+      h('h2', { id, class: 'grow subject-section-title' }, title),
+      h('button', { class: 'btn', onClick }, action));
+  }
+
   renderMaterials(subject) {
     const materials = this.learning.children(subject);
     return h('section', { class: 'subject-materials', 'aria-labelledby': 'subject-materials', lang: 'de' },
-      h('div', { class: 'row wrap subject-section-header' },
-        h('h2', { id: 'subject-materials', class: 'grow subject-section-title' }, 'Lernmaterialien'),
-        h('button', { class: 'btn', onClick: () => this.editLearningNode(subject) }, 'Lernmaterial anlegen')),
+      this.subjectSectionHeader('subject-materials', 'Lernmaterialien', 'Lernmaterial anlegen', () => this.editLearningNode(subject)),
       materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) =>
         h('li', { class: 'set-card row' },
           h('div', { class: 'grow material-label' },
@@ -781,9 +784,8 @@ export class Library {
 
   learningMenu(anchor, entry) {
     const kind = entry.learningArea.kind;
-    const child = LEARNING_CHILD[kind];
     menu(anchor, [
-      child ? { label: LEARNING_LABELS[child] + ' anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
+      kind === 'year' ? { label: 'Fach anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
       { label: kind === 'material' ? 'Bearbeiten' : 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
       { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {
         const scope = kind === 'subject' ? 'Lernmaterialien in diesem Fach werden ebenfalls gelöscht. '
