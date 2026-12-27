@@ -76,6 +76,35 @@ test('manages years and subjects independently without creating topic nodes', as
   await assert.rejects(saveLearningNode({ id: first, name: 'Gelöscht' }, true));
 });
 
+test('the library creates a note for the chosen subject and lists it after refresh', async () => {
+  const { Library } = await import('../public/js/library.js');
+  const [year] = await makeHierarchy();
+  const math = year + ':Mathematik';
+  const biology = year + ':Biologie';
+  const opened = [];
+  const library = Object.assign(Object.create(Library.prototype), {
+    view: 'folder:' + biology, query: '',
+    openNote: (id) => opened.push(id), render() {},
+  });
+
+  await library.create({ subjectId: math });
+  const [id] = opened;
+  assert.equal((await db.get('notes', id)).subjectId, math);
+  assert.equal((await db.get('bodies', id)).pages.length, 1);
+
+  await library.refresh();
+  assert.deepEqual(library.visibleNotes(), []);
+  library.view = 'folder:' + math;
+  assert.deepEqual(library.visibleNotes().map((note) => note.id), [id]);
+
+  library.view = 'folder:' + biology;
+  await library.create();
+  await library.refresh();
+  assert.deepEqual(library.visibleNotes().map((note) => note.id), [opened[1]]);
+  library.view = 'folder:' + math;
+  assert.deepEqual(library.visibleNotes().map((note) => note.id), [id]);
+});
+
 test('cascade deletion preserves active and trashed notes and existing folders', async () => {
   const [first, second] = await makeHierarchy();
   await saveSubject({ id: 'folder', name: 'Existing folder' });

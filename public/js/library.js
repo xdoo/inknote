@@ -179,15 +179,16 @@ export class Library {
       folder?.learningArea ? h('p', { class: 'learning-path muted' }, this.learning.paths.get(folder.id).join(' / ')) : null,
       h('h1', {}, folder ? h('span', { class: 'fdot big', style: { background: folder.color } }) : null, title,
         folder ? h('button', { class: 'icon-btn title-more', 'aria-label': folder.learningArea ? 'Optionen für Fach' : 'Folder options', html: icons.more, onClick: (e) => this.folderMenu(e.currentTarget, folder) }) : null),
+      folder?.learningArea ? h('button', { class: 'btn primary subject-note-action', lang: 'de',
+        onClick: () => this.create({ subjectId: folder.id }) }, 'Notiz anlegen') : null,
       tabs ? h('div', { class: 'tabs', role: 'tablist' }, [['all', 'All Notes'], ['recent', 'Recents'], ['fav', 'Favorites'], ['unfiled', 'Unfiled']].map(([v, l]) =>
         h('button', { class: 'tab' + (this.view === v ? ' on' : ''), role: 'tab', onClick: () => this.go(v) }, l))) : null));
     if (this.view === 'trash') main.append(h('p', { class: 'muted pad-x' }, 'Notes stay here for 30 days, then they are deleted for good.'));
     this.grid = h('div', { class: 'grid' + (settings.libView === 'list' ? ' list' : '') + (this.selecting ? ' selecting' : '') });
     main.append(h('div', { class: 'grid-wrap' }, folder?.learningArea ? this.renderMaterials(folder) : null,
       folder?.learningArea ? h('section', { 'aria-labelledby': 'subject-notes' },
-        h('div', { class: 'row wrap subject-section-header', lang: 'de' },
-          h('h2', { id: 'subject-notes', class: 'grow subject-section-title' }, 'Notizen'),
-          h('button', { class: 'btn', onClick: () => this.create() }, 'Notiz anlegen')), this.grid) : this.grid));
+        h('h2', { id: 'subject-notes', class: 'subject-section-title subject-section-header', lang: 'de' }, 'Notizen'),
+        this.grid) : this.grid));
     if (this.selecting) {
       this.pickBar = h('div', { class: 'pick-bar' });
       main.append(this.pickBar);
@@ -565,8 +566,8 @@ export class Library {
 
   currentFolderId() { return this.view.startsWith('folder:') ? this.view.slice(7) : null; }
 
-  async create({ record = false, pages, kind } = {}) {
-    const meta = await createNote({ subjectId: this.currentFolderId(), title: kind === 'quick' ? 'Quick note' : defaultTitle(), pages, kind });
+  async create({ record = false, pages, kind, subjectId = this.currentFolderId() } = {}) {
+    const meta = await createNote({ subjectId, title: kind === 'quick' ? 'Quick note' : defaultTitle(), pages, kind });
     if (record) sessionStorage.setItem('inknote.autorec', meta.id);
     this.openNote(meta.id);
   }

@@ -897,6 +897,7 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 .learning-path { margin: 4px 0; overflow-wrap: anywhere; }
 
 .learning-count { display: block; font-size: 13px; font-weight: 400; }
+.subject-note-action { margin-top: 12px; }
 .subject-section-header { margin-bottom: 12px; }
 .subject-section-title { margin: 0; font-size: 19px; }
 .subject-materials { margin-bottom: 24px; }
