@@ -148,6 +148,12 @@ export async function saveSubject(s) {
   localChanged();
 }
 
+export async function saveLearningNode(entry, rename) {
+  const saved = await db.saveLearningNode(entry, rename);
+  localChanged();
+  return saved;
+}
+
 export async function duplicateNote(meta) {
   const body = await db.get('bodies', meta.id);
   const id = uid();
@@ -262,7 +268,7 @@ export async function exportBackup() {
 
 export async function buildBackup() {
   const metas = await db.all('notes');
-  const subjects = await db.all('subjects');
+  const subjects = await db.allSubjects();
   const notes = [];
   const ids = new Set();
   for (const m of metas) {
@@ -290,7 +296,7 @@ export async function importFile(file) {
   }
   if (fmt === 'inknote-backup') {
     await unpackAssets(data.assets);
-    for (const s of data.subjects || []) if (!(await db.get('subjects', s.id))) await db.put('subjects', { ...s, updated: Date.now() });
+    await db.restoreSubjects(data.subjects || []);
     let n = 0;
     for (const { meta, body } of data.notes) {
       const existing = await db.get('notes', meta.id);

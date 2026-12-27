@@ -7,6 +7,8 @@
 //   tombstones – deletions waiting to be synced
 //   bases      – ids each note had at its last sync (for merging offline edits)
 
+import { LEARNING_CHILD, legacyLearningParents } from './learning.js';
+
 const DB_NAME = 'inknote';
 const VERSION = 2;
 let dbp;
@@ -42,29 +44,169 @@ async function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name);
 }
 
+async function subjectTransaction(run, extraStores = []) {
+  const database = await open();
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(['subjects', ...extraStores], 'readwrite');
+    const subjects = tx.objectStore('subjects');
+    let result, failure;
+    const read = (request, apply) => {
+      request.onsuccess = () => {
+        try { result = apply(request.result); }
+        catch (error) { failure = error; tx.abort(); }
+      };
+    };
+    tx.oncomplete = () => resolve(result);
+    tx.onabort = () => reject(failure || tx.error);
+    run(subjects, tx, read);
+  });
+}
+
+function changeSubjects(change, extraStores) {
+  return subjectTransaction((subjects, tx, read) =>
+    read(subjects.getAll(), (entries) => change(entries, subjects, tx)), extraStores);
+}
+
 export const db = {
   async all(name) { return wrap((await store(name)).getAll()); },
   async get(name, id) { return wrap((await store(name)).get(id)); },
   async put(name, value) { return wrap((await store(name, 'readwrite')).put(value)); },
   async del(name, id) { return wrap((await store(name, 'readwrite')).delete(id)); },
-  async removeSubject(id) {
-    const database = await open();
-    const tx = database.transaction(['subjects', 'notes', 'tombstones'], 'readwrite');
-    const committed = new Promise((resolve, reject) => {
-      tx.oncomplete = resolve;
-      tx.onabort = () => reject(tx.error);
-    });
-    const updated = Date.now();
-    const notes = tx.objectStore('notes');
-    const request = notes.getAll();
-    request.onsuccess = () => {
-      for (const note of request.result) {
-        if (note.subjectId === id) notes.put({ ...note, subjectId: null, updated: Math.max(updated, note.updated + 1) });
+  async allSubjects() {
+    const entries = await this.all('subjects');
+    const legacy = entries.filter(({ learningArea }) => typeof learningArea?.schoolYear === 'string'
+      && typeof learningArea.subject === 'string' && !learningArea.kind);
+    if (!legacy.length) return entries;
+    const parentIds = new Map(await Promise.all(legacy.map(async ({ id, learningArea }) =>
+      [id, await legacyLearningParents(learningArea)])));
+
+    return changeSubjects((current, store) => {
+      const byId = new Map(current.map((entry) => [entry.id, entry]));
+      const add = (entry) => {
+        if (byId.has(entry.id)) return;
+        byId.set(entry.id, entry);
+        store.put(entry);
+      };
+      for (const previous of legacy) {
+        const topic = byId.get(previous.id);
+        if (!topic || topic.updated !== previous.updated || topic.learningArea?.kind
+          || topic.learningArea?.schoolYear !== previous.learningArea.schoolYear
+          || topic.learningArea.subject !== previous.learningArea.subject) continue;
+        const { schoolYear, subject } = topic.learningArea;
+        const [yearId, subjectId] = parentIds.get(topic.id);
+        const updated = Math.max(Date.now(), (topic.updated || 0) + 1);
+        const { color, order } = topic;
+        add({ id: yearId, name: schoolYear, color, order, updated, learningArea: { kind: 'year', parentId: null } });
+        add({ id: subjectId, name: subject, color, order, updated, learningArea: { kind: 'subject', parentId: yearId } });
+        const migrated = { ...topic, updated, learningArea: { kind: 'topic', parentId: subjectId } };
+        byId.set(topic.id, migrated);
+        store.put(migrated);
       }
-    };
-    tx.objectStore('subjects').delete(id);
-    tx.objectStore('tombstones').put({ id: 'subject:' + id, kind: 'subject', itemId: id, updated });
-    await committed;
+      return [...byId.values()];
+    });
+  },
+  async saveLearningNode(entry, rename = false) {
+    return changeSubjects((entries, store) => {
+      const byId = new Map(entries.map((item) => [item.id, item]));
+      const current = byId.get(entry.id);
+      if (rename ? !current?.learningArea?.kind : current) throw new Error('Lernbereich wurde zwischenzeitlich geändert.');
+      const node = rename ? current.learningArea : entry.learningArea;
+      const parent = byId.get(node.parentId);
+      const parentKind = parent?.learningArea?.kind;
+      const valid = node.parentId === null ? node.kind === 'year'
+        : LEARNING_CHILD[parentKind] === node.kind && node.kind != null
+          && (parentKind !== 'subject' || byId.get(parent.learningArea.parentId)?.learningArea?.kind === 'year');
+      const name = entry.name.trim();
+      if (!valid || !name) throw new Error('Der Name oder der übergeordnete Eintrag ist ungültig.');
+      const saved = { ...(current || entry), name, updated: Math.max(Date.now(), (current?.updated || 0) + 1) };
+      store.put(saved);
+      return saved;
+    });
+  },
+  async restoreSubjects(entries) {
+    return subjectTransaction((subjects, tx, read) => {
+      const tombstones = tx.objectStore('tombstones');
+      for (const entry of entries) {
+        read(subjects.get(entry.id), (current) => {
+          if (current) return;
+          const key = 'subject:' + entry.id;
+          read(tombstones.get(key), (tombstone) => {
+            const updated = Math.max(Date.now(), (entry.updated || 0) + 1, (tombstone?.updated || 0) + 1);
+            subjects.put({ ...entry, updated, syncedUpdated: undefined });
+            if (tombstone) tombstones.delete(key);
+          });
+        });
+      }
+    }, ['tombstones']);
+  },
+  async applySubjectChange(change) {
+    return subjectTransaction((subjects, tx, read) => {
+      const tombstones = tx.objectStore('tombstones');
+      read(tombstones.get('subject:' + change.id), (pending) => {
+        if (pending) {
+          if (change.updated >= pending.updated) tombstones.put({ ...pending, updated: change.updated + 1 });
+          return false;
+        }
+        read(subjects.get(change.id), (local) => {
+          if (local?.updated > change.updated) return false;
+          if (change.deleted) {
+            if (local) subjects.delete(change.id);
+            return !!local;
+          }
+          if (local?.syncedUpdated === change.updated) return false;
+          subjects.put({ ...change.data, id: change.id, updated: change.updated, syncedUpdated: change.updated });
+          return true;
+        });
+      });
+    }, ['tombstones']);
+  },
+  async acknowledgeSubject(change) {
+    return subjectTransaction((subjects, tx, read) => {
+      if (change.deleted) {
+        const tombstones = tx.objectStore('tombstones');
+        const key = 'subject:' + change.id;
+        read(tombstones.get(key), (pending) => {
+          if (pending?.updated === change.updated) tombstones.delete(key);
+        });
+      } else {
+        read(subjects.get(change.id), (local) => {
+          if (local && (local.updated || 1) === change.updated) subjects.put({ ...local, syncedUpdated: change.updated });
+        });
+      }
+    }, ['tombstones']);
+  },
+  async removeSubject(id) {
+    return changeSubjects((entries, subjects, tx) => {
+      const ids = new Set([id]);
+      const children = new Map();
+      for (const entry of entries) {
+        const parentId = entry.learningArea?.parentId;
+        if (!parentId) continue;
+        const siblings = children.get(parentId) || [];
+        siblings.push(entry.id);
+        children.set(parentId, siblings);
+      }
+      // Set iteration includes descendants added during the walk.
+      for (const parentId of ids) for (const childId of children.get(parentId) || []) ids.add(childId);
+      const now = Date.now();
+      const byId = new Map(entries.map((entry) => [entry.id, entry]));
+      const tombstones = tx.objectStore('tombstones');
+      for (const itemId of ids) {
+        const entry = byId.get(itemId);
+        if (!entry) continue;
+        subjects.delete(itemId);
+        tombstones.put({ id: 'subject:' + itemId, kind: 'subject', itemId, updated: Math.max(now, (entry.updated || 0) + 1) });
+      }
+      const notes = tx.objectStore('notes');
+      const request = notes.getAll();
+      request.onsuccess = () => {
+        for (const note of request.result) {
+          if (ids.has(note.subjectId)) notes.put({
+            ...note, subjectId: null, updated: Math.max(now, (note.updated || 0) + 1), bodyRev: note.bodyRev || note.updated,
+          });
+        }
+      };
+    }, ['notes', 'tombstones']);
   },
   async keys(name) { return wrap((await store(name)).getAllKeys()); },
   async clear(name) { return wrap((await store(name, 'readwrite')).clear()); },

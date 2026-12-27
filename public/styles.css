@@ -888,8 +888,10 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
   .pick-bar .link-btn { display: none; }
 }
 
-.learning-areas h2 { margin: 20px 0 12px; }
-.learning-areas h3 { margin: 14px 0 8px; }
-.learning-areas h2, .learning-areas h3, .learning-topic, .learning-path { overflow-wrap: anywhere; }
-.learning-topic { min-width: 0; min-height: 36px; text-align: left; font-weight: 600; }
-.learning-path { margin: 4px 0; }
+.learning-tree { list-style: none; margin: 12px 0; padding: 0; }
+.learning-tree .learning-tree { margin-left: 16px; padding-left: 10px; border-left: 1px solid var(--line); }
+.learning-topic { min-width: 0; min-height: 36px; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+.learning-chevron { display: flex; flex: none; }
+.learning-chevron svg { width: 18px; height: 18px; }
+.learning-topic[aria-expanded="true"] .learning-chevron { transform: rotate(90deg); }
+.learning-path { margin: 4px 0; overflow-wrap: anywhere; }

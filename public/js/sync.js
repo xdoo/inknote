@@ -187,7 +187,7 @@ async function push() {
     // write if another device changed the note meanwhile; we merge next round)
     items.push({ kind: 'note', id: n.id, updated: n.updated, deleted: 0, data: serverMeta(n), body_key: bodyKey, base: n.syncedUpdated, _n: n });
   }
-  for (const s of await db.all('subjects')) {
+  for (const s of await db.allSubjects()) {
     if ((s.updated || 1) !== s.syncedUpdated) items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order, learningArea: s.learningArea }, _s: s });
   }
   // my fonts (Google fonts list + uploaded font files) follow the account
@@ -213,16 +213,21 @@ async function push() {
     const ok = new Set(res.accepted);
     for (const it of batch) {
       const key = it.kind + ':' + it.id;
-      if (it._t) { await db.del('tombstones', it._t.id); continue; }
+      if (it._t) {
+        if (it.kind === 'subject') {
+          if (ok.has(key)) await db.acknowledgeSubject(it);
+          else refused++;
+        } else await db.del('tombstones', it._t.id);
+        continue;
+      }
       if (it._f) { if (ok.has(key)) markFontsSynced(it._f); continue; }
-      if (!ok.has(key)) { if (it._n) refused++; continue; }
+      if (!ok.has(key)) { if (it._n || it._s) refused++; continue; }
       if (it._n) {
         const cur = await db.get('notes', it.id);
         if (cur && cur.updated === it.updated) { cur.syncedUpdated = it.updated; cur.syncedBodyRev = cur.bodyRev || cur.updated; await db.put('notes', cur); }
         if (pushedBodies.has(it.id)) await setBase(it.id, bodyIds(pushedBodies.get(it.id)));
       } else if (it._s) {
-        const cur = await db.get('subjects', it.id);
-        if (cur && (cur.updated || 1) === it.updated) { cur.syncedUpdated = it.updated; await db.put('subjects', cur); }
+        await db.acknowledgeSubject(it);
       }
     }
   }
@@ -240,11 +245,7 @@ async function pull() {
         continue;
       }
       if (it.kind === 'subject') {
-        const local = await db.get('subjects', it.id);
-        if (it.deleted) { if (local) { await db.del('subjects', it.id); changed = true; } continue; }
-        if (local && (local.updated || 0) > it.updated && local.syncedUpdated !== local.updated) continue;
-        await db.put('subjects', { id: it.id, ...it.data, updated: it.updated, syncedUpdated: it.updated });
-        changed = true;
+        if (await db.applySubjectChange(it)) changed = true;
       } else if (it.kind === 'note') {
         const local = await db.get('notes', it.id);
         const localDirty = local && local.updated !== local.syncedUpdated;

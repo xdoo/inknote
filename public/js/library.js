@@ -6,17 +6,16 @@ import { db } from './db.js';
 import { settings, saveSettings, applyTheme } from './settings.js';
 import {
   createNote, trashNote, restoreNote, deleteForever, purgeTrash, duplicateNote, exportNoteFile, exportBackup,
-  importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, deleteSubject, newPage, defaultTitle,
+  importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, saveLearningNode, deleteSubject, newPage, defaultTitle,
 } from './notes.js';
-import { menu, popover, promptDialog, learningAreaDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
+import { menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
+import { learningTree, LEARNING_CHILD } from './learning.js';
 import { SIZES } from './templates.js';
 import { templateGallery, templateCard } from './gallery.js';
 import { saveToDrive, backupToDrive, restoreFromDrive, driveInfo } from './drive.js';
 import { account, onStatus, signIn, signUp, signOut, updateName, deleteAccount, syncNow, getStatus, signInGoogle, serverConfig } from './sync.js';
 
-const folderLabel = (folder) => folder.learningArea
-  ? [folder.learningArea.schoolYear, folder.learningArea.subject, folder.name].join(' / ')
-  : folder.name;
+const LEARNING_LABELS = { year: 'Schuljahr', subject: 'Fach', topic: 'Unterrichtsthema' };
 
 const NOTE_TABS = ['all', 'recent', 'fav', 'unfiled'];
 // "13 Oct, 2026"
@@ -32,6 +31,7 @@ export class Library {
     this.query = '';
     this.selecting = false;
     this.picked = new Set();
+    this.expandedLearning = new Set();
     this.el = h('div', { class: 'library' });
     this.onRemote = () => this.refresh();
     this.onAcct = () => this.render();
@@ -58,7 +58,9 @@ export class Library {
     const wasLearningArea = this.folders?.some((f) => f.learningArea && f.id === this.currentFolderId());
     this.notes = all.filter((n) => !n.trashed);
     this.trash = all.filter((n) => n.trashed);
-    this.folders = (await db.all('subjects')).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const entries = (await db.allSubjects()).sort((a, b) => (a.order || 0) - (b.order || 0));
+    this.learning = learningTree(entries);
+    this.folders = entries.filter((entry) => !entry.learningArea || this.learning.paths.has(entry.id));
     if (this.currentFolderId() && !this.folders.some((f) => f.id === this.currentFolderId())) this.go(wasLearningArea ? 'learning' : 'home');
     else this.render();
   }
@@ -106,7 +108,7 @@ export class Library {
         h('div', { class: 'nav' },
           nav('nHome', 'Home', this.view === 'home', () => this.go('home')),
           nav('nNotes', 'Notes', NOTE_TABS.includes(this.view), () => this.go('all'), this.notes.length),
-          nav('folder', 'Learning Areas', this.view === 'learning' || this.folders.some((f) => f.learningArea && f.id === this.currentFolderId()), () => this.go('learning')),
+          nav('folder', 'Lernbereiche', this.view === 'learning' || this.folders.some((f) => f.learningArea && f.id === this.currentFolderId()), () => this.go('learning')),
           nav('nGallery', 'Gallery', false, () => this.fromTemplate())),
         h('div', { class: 'side-h' }, h('span', {}, 'Folders'),
           h('button', { class: 'icon-btn sm', title: 'New folder', 'aria-label': 'New folder', html: icons.plus, onClick: () => this.newFolder() })),
@@ -156,7 +158,7 @@ export class Library {
     }
 
     if (this.view === 'learning') {
-      main.append(this.topBar(menuBtn), h('div', { class: 'lib-title' }, h('h1', {}, 'Learning Areas')), this.renderLearningAreas());
+      main.append(this.topBar(menuBtn), h('div', { class: 'lib-title' }, h('h1', {}, 'Lernbereiche')), this.renderLearningAreas());
       return main;
     }
 
@@ -168,10 +170,10 @@ export class Library {
       : this.selecting ? h('button', { class: 'btn primary', onClick: () => { this.selecting = false; this.picked.clear(); this.renderMainOnly(); } }, 'Done') : null),
     h('div', { class: 'lib-title' },
       folder ? h('button', { class: 'crumb', 'data-drop-out': '1', onClick: () => this.go(folder.learningArea ? 'learning' : 'all') },
-        h('span', { html: icons.nLeft }), folder.learningArea ? 'Learning Areas' : 'All Notes') : null,
-      folder?.learningArea ? h('p', { class: 'learning-path muted' }, [folder.learningArea.schoolYear, folder.learningArea.subject].join(' / ')) : null,
+        h('span', { html: icons.nLeft }), folder.learningArea ? 'Lernbereiche' : 'All Notes') : null,
+      folder?.learningArea ? h('p', { class: 'learning-path muted' }, this.learning.paths.get(folder.id).join(' / ')) : null,
       h('h1', {}, folder ? h('span', { class: 'fdot big', style: { background: folder.color } }) : null, title,
-        folder ? h('button', { class: 'icon-btn title-more', 'aria-label': folder.learningArea ? 'Learning area options' : 'Folder options', html: icons.more, onClick: (e) => this.folderMenu(e.currentTarget, folder) }) : null),
+        folder ? h('button', { class: 'icon-btn title-more', 'aria-label': folder.learningArea ? 'Optionen für Unterrichtsthema' : 'Folder options', html: icons.more, onClick: (e) => this.folderMenu(e.currentTarget, folder) }) : null),
       tabs ? h('div', { class: 'tabs', role: 'tablist' }, [['all', 'All Notes'], ['recent', 'Recents'], ['fav', 'Favorites'], ['unfiled', 'Unfiled']].map(([v, l]) =>
         h('button', { class: 'tab' + (this.view === v ? ' on' : ''), role: 'tab', onClick: () => this.go(v) }, l))) : null));
     if (this.view === 'trash') main.append(h('p', { class: 'muted pad-x' }, 'Notes stay here for 30 days, then they are deleted for good.'));
@@ -218,35 +220,41 @@ export class Library {
     ]);
   }
 
-  renderLearningAreas() {
-    const overview = h('div', { class: 'grid-wrap learning-areas' },
-      h('button', { class: 'btn primary', onClick: () => this.editLearningArea() }, 'New learning area'));
-    const years = new Map();
-    const areas = this.folders.filter((folder) => folder.learningArea);
-    areas.sort((a, b) => b.learningArea.schoolYear.localeCompare(a.learningArea.schoolYear, undefined, { numeric: true })
-      || a.learningArea.subject.localeCompare(b.learningArea.subject) || a.name.localeCompare(b.name));
+  folderLabel(folder) {
+    return [...(this.learning.paths.get(folder.id) || []), folder.name].join(' / ');
+  }
 
-    for (const folder of areas) {
-      const { schoolYear, subject } = folder.learningArea;
-      if (!years.has(schoolYear)) {
-        const section = h('section', {}, h('h2', {}, schoolYear));
-        years.set(schoolYear, { section, subjects: new Map() });
-        overview.append(section);
-      }
-      const { section, subjects } = years.get(schoolYear);
-      if (!subjects.has(subject)) {
-        const group = h('section', {}, h('h3', {}, subject));
-        subjects.set(subject, group);
-        section.append(group);
-      }
-      subjects.get(subject).append(h('div', { class: 'set-card row', 'data-folder': folder.id },
-        h('button', { class: 'row grow learning-topic', onClick: () => this.go('folder:' + folder.id) },
-          h('span', { class: 'fdot', style: { background: folder.color } }), folder.name),
-        h('button', { class: 'icon-btn sm', 'aria-label': 'Options for ' + folder.name, html: icons.more,
-          onClick: (e) => this.folderMenu(e.currentTarget, folder) })));
-    }
-    if (!areas.length) overview.append(h('p', { class: 'muted' }, 'No learning areas yet.'));
-    return overview;
+  renderLearningAreas() {
+    const years = this.learning.children(null);
+    return h('div', { class: 'grid-wrap learning-areas', lang: 'de' },
+      h('button', { class: 'btn primary', onClick: () => this.editLearningNode(null) }, 'Schuljahr anlegen'),
+      years.length ? h('ul', { class: 'learning-tree' }, years.map((year) => this.renderLearningNode(year)))
+        : h('p', { class: 'muted' }, 'Noch keine Schuljahre.'));
+  }
+
+  renderLearningNode(entry) {
+    const { kind } = entry.learningArea;
+    const topic = kind === 'topic';
+    const kids = this.learning.children(entry);
+    const expanded = this.expandedLearning.has(entry.id);
+    const nested = topic ? null : h('ul', { class: 'learning-tree', hidden: !expanded }, kids.length
+      ? kids.map((child) => this.renderLearningNode(child))
+      : h('li', { class: 'muted' }, kind === 'year' ? 'Noch keine Fächer.' : 'Noch keine Unterrichtsthemen.'));
+    const open = h('button', { class: 'row grow learning-topic', 'aria-expanded': topic ? null : String(expanded),
+      onClick: () => {
+        if (topic) { this.go('folder:' + entry.id); return; }
+        const show = nested.hidden;
+        if (show) this.expandedLearning.add(entry.id); else this.expandedLearning.delete(entry.id);
+        open.setAttribute('aria-expanded', String(show));
+        nested.hidden = !show;
+      },
+    }, topic ? h('span', { class: 'fdot', style: { background: entry.color } })
+      : h('span', { class: 'learning-chevron', html: icons.nRight, 'aria-hidden': 'true' }), entry.name);
+    return h('li', {},
+      h('div', { class: 'set-card row', 'data-folder': topic ? entry.id : null },
+        open, h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + entry.name,
+          html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, entry) })),
+      nested);
   }
 
   renderHome() {
@@ -328,14 +336,14 @@ export class Library {
       n.kind === 'quick' ? h('div', { class: 'thumb-text' }, (n.text || '').split('\n').slice(0, 8).join('\n'))
         : n.thumb ? h('img', { src: n.thumb, alt: '', loading: 'lazy' }) : h('div', { class: 'thumb-blank' }));
     const card = h('div', { class: 'card stack', 'data-folder': f.id },
-      h('button', { class: 'card-open', 'aria-label': 'Open ' + folderLabel(f), onClick: () => { if (!this.selecting) this.go('folder:' + f.id); } },
+      h('button', { class: 'card-open', 'aria-label': 'Open ' + this.folderLabel(f), onClick: () => { if (!this.selecting) this.go('folder:' + f.id); } },
         h('div', { class: 'thumb stack-thumb', style: '--fc:' + f.color },
           inside.length ? inside.slice(0, 3).reverse().map((n, i, a) => layer(n, a.length - 1 - i))
             : h('div', { class: 'stack-empty', html: icons.folder }))),
       h('div', { class: 'card-meta' },
         h('div', { class: 'card-text' },
           h('div', { class: 'card-title' }, h('span', { class: 'fdot', style: { background: f.color } }), f.name),
-          h('div', { class: 'card-sub' }, f.learningArea ? [f.learningArea.schoolYear, f.learningArea.subject].join(' / ')
+          h('div', { class: 'card-sub' }, f.learningArea ? this.learning.paths.get(f.id).join(' / ')
             : inside.length === 1 ? '1 note' : `${inside.length} notes`)),
         h('button', { class: 'icon-btn sm card-more', title: 'Folder options', 'aria-label': 'Folder options', html: icons.more, onClick: (e) => { e.stopPropagation(); this.folderMenu(e.currentTarget, f); } })));
     card.addEventListener('contextmenu', (e) => { e.preventDefault(); this.folderMenu(card, f); });
@@ -472,7 +480,7 @@ export class Library {
       act('starOn', 'Favorite', async () => { const on = !list.every((n) => n.starred); for (const n of list) { if (on) n.starred = true; else delete n.starred; await touchMeta(n); } done(); }),
       act('folder', 'Move', (e) => menu(e.currentTarget, [
         { label: 'No folder', onClick: async () => { for (const n of list) { n.subjectId = null; await touchMeta(n); } done(); } },
-        ...this.folders.map((f) => ({ label: folderLabel(f), onClick: async () => { for (const n of list) { n.subjectId = f.id; await touchMeta(n); } done(); } })),
+        ...this.folders.map((f) => ({ label: this.folderLabel(f), onClick: async () => { for (const n of list) { n.subjectId = f.id; await touchMeta(n); } done(); } })),
       ])),
       act('nStack', 'New folder', async () => { const f = await this.newFolder('New folder', true); if (f) await this.moveNotes(ids, f.id); }),
       act('duplicate', 'Duplicate', async () => { for (const n of list) await duplicateNote(n); done(); }),
@@ -677,10 +685,9 @@ export class Library {
     };
     menu(anchor, [
       { label: 'Unfiled', checked: !this.folders.some((s) => s.id === n.subjectId), onClick: () => move(null) },
-      ...this.folders.map((s) => ({ label: folderLabel(s), checked: n.subjectId === s.id, onClick: () => move(s.id) })),
+      ...this.folders.map((s) => ({ label: this.folderLabel(s), checked: n.subjectId === s.id, onClick: () => move(s.id) })),
       '-',
       { label: 'New folder…', icon: 'plus', onClick: async () => { const s = await this.newFolder(); if (s) move(s.id); } },
-      { label: 'New learning area…', icon: 'plus', onClick: async () => { const s = await this.editLearningArea(); if (s) await move(s.id); } },
     ]);
   }
 
@@ -693,44 +700,46 @@ export class Library {
     return s;
   }
 
-  async editLearningArea(folder) {
-    const fields = await learningAreaDialog(folder);
-    if (!fields) return null;
+  async editLearningNode(parent, existing) {
+    const kind = existing?.learningArea.kind || (parent ? LEARNING_CHILD[parent.learningArea.kind] : 'year');
+    const label = LEARNING_LABELS[kind];
+    const name = await promptDialog(label + (existing ? ' umbenennen' : ' anlegen'), existing?.name || '', {
+      ok: existing ? 'Speichern' : 'Anlegen', cancel: 'Abbrechen',
+    });
+    if (!name) return;
     try {
-      const current = folder ? await db.get('subjects', folder.id) : null;
-      if (folder && !current) {
-        toast('This learning area was deleted');
-        await this.refresh();
-        return null;
-      }
-      const area = {
-        ...(current || { id: uid(), color: FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length], order: Date.now() }),
-        ...fields,
-      };
-      await saveSubject(area);
+      await saveLearningNode(existing ? { id: existing.id, name } : {
+        id: uid(), name, color: FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length],
+        order: Date.now(), learningArea: { kind, parentId: parent?.id ?? null },
+      }, !!existing);
+      if (parent) this.expandedLearning.add(parent.id);
       await this.refresh();
-      return area;
-    } catch {
-      toast('Could not save learning area');
-      return null;
+    } catch (error) {
+      toast(error.message || 'Der Eintrag konnte nicht gespeichert werden.');
     }
   }
 
+  learningMenu(anchor, entry) {
+    const kind = entry.learningArea.kind;
+    const child = LEARNING_CHILD[kind];
+    menu(anchor, [
+      child ? { label: LEARNING_LABELS[child] + ' anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
+      { label: 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
+      { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {
+        const scope = child ? 'Untergeordnete Einträge werden ebenfalls gelöscht. ' : '';
+        if (!(await confirmDialog(`„${entry.name}“ löschen?`, scope + 'Notizen bleiben unter „Unfiled“ erhalten.',
+          { ok: 'Löschen', cancel: 'Abbrechen' }))) return;
+        try {
+          await deleteSubject(entry);
+          this.expandedLearning.delete(entry.id);
+          await this.refresh();
+        } catch { toast('Der Eintrag konnte nicht gelöscht werden.'); }
+      } },
+    ]);
+  }
+
   folderMenu(anchor, s) {
-    if (s.learningArea) {
-      menu(anchor, [
-        { label: 'Edit learning area', icon: 'text', onClick: () => this.editLearningArea(s) },
-        { label: 'Delete learning area', icon: 'trash', danger: true, onClick: async () => {
-          if (!(await confirmDialog(`Delete “${folderLabel(s)}”?`, 'Notes inside will move to Unfiled.'))) return;
-          try {
-            await deleteSubject(s);
-            if (this.currentFolderId() === s.id) this.go('learning');
-            await this.refresh();
-          } catch { toast('Could not delete learning area'); }
-        } },
-      ]);
-      return;
-    }
+    if (s.learningArea) { this.learningMenu(anchor, s); return; }
     const colors = h('div', { class: 'row wrap', style: { padding: '6px 10px' } }, FOLDER_COLORS.map((c) => h('button', {
       class: 'swatch' + (s.color === c ? ' on' : ''), style: { background: c }, 'aria-label': 'Colour',
       onClick: async () => { s.color = c; await saveSubject(s); closePopover(); this.render(); },
