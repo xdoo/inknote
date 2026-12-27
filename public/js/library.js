@@ -3,10 +3,12 @@
 import { h, uid, timeAgo, toast, pickFile, loadScript } from './util.js';
 import { icons } from './icons.js';
 import { db } from './db.js';
+import { availableTags } from './tags.js';
+import { editNoteTags, tagChips, tagPicker } from './tag-picker.js';
 import { settings, saveSettings, applyTheme } from './settings.js';
 import {
   createNote, trashNote, restoreNote, deleteForever, purgeTrash, duplicateNote, exportNoteFile, exportBackup,
-  importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, saveLearningNode, deleteSubject, newPage, defaultTitle,
+  importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, saveLearningNode, deleteSubject, newPage, defaultTitle, localChanged,
 } from './notes.js';
 import { dialog, menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
 import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES } from './learning.js';
@@ -55,7 +57,8 @@ export class Library {
 
   async refresh() {
     const entries = (await db.allSubjects()).sort((a, b) => (a.order || 0) - (b.order || 0));
-    const all = await db.all('notes');
+    const [all, tags] = await Promise.all([db.all('notes'), db.all('tags')]);
+    this.tags = new Map(availableTags(tags).map((tag) => [tag.id, tag]));
     this.notes = all.filter((n) => !n.trashed);
     this.trash = all.filter((n) => n.trashed);
     const previousFolder = this.folders?.find((f) => f.id === this.currentFolderId());
@@ -114,6 +117,7 @@ export class Library {
           nav('nHome', 'Home', this.view === 'home', () => this.go('home')),
           nav('nNotes', 'Notes', NOTE_TABS.includes(this.view), () => this.go('all'), this.notes.length),
           nav('folder', 'Lernbereiche', this.view === 'learning' || this.folders.some((f) => f.learningArea && f.id === this.currentFolderId()), () => this.go('learning')),
+          nav('text', 'Tags', this.view === 'tags', () => this.go('tags')),
           nav('nGallery', 'Gallery', false, () => this.fromTemplate())),
         h('div', { class: 'side-h' }, h('span', {}, 'Folders'),
           h('button', { class: 'icon-btn sm', title: 'New folder', 'aria-label': 'New folder', html: icons.plus, onClick: () => this.newFolder() })),
@@ -162,6 +166,12 @@ export class Library {
       return main;
     }
 
+    if (this.view === 'tags') {
+      main.lang = 'de';
+      main.append(this.topBar(menuBtn), h('div', { class: 'lib-title' }, h('h1', {}, 'Tags')), this.renderTags());
+      return main;
+    }
+
     if (this.view === 'learning') {
       main.append(this.topBar(menuBtn), h('div', { class: 'lib-title' }, h('h1', {}, 'Lernbereiche')), this.renderLearningAreas());
       return main;
@@ -201,7 +211,7 @@ export class Library {
     return h('header', { class: 'lib-top' }, menuBtn, h('div', { class: 'grow' }), extra,
       h('button', { class: 'icon-btn top-ico', title: 'Sync & account', 'aria-label': 'Sync & account', html: icons.nBell, onClick: (e) => this.statusPop(e.currentTarget) }),
       h('button', { class: 'icon-btn top-ico', title: 'More', 'aria-label': 'More', html: icons.nMore, onClick: (e) => this.viewMenu(e.currentTarget) }),
-      this.view === 'learning' ? null : h('button', { class: 'new-btn', onClick: (e) => this.newMenu(e.currentTarget) },
+      ['learning', 'tags'].includes(this.view) ? null : h('button', { class: 'new-btn', onClick: (e) => this.newMenu(e.currentTarget) },
         h('span', { html: icons.plus }), 'New'));
   }
 
@@ -221,7 +231,7 @@ export class Library {
       '-',
     ];
     menu(anchor, [
-      ...(this.view === 'learning' ? [] : noteOptions),
+      ...(['learning', 'tags'].includes(this.view) ? [] : noteOptions),
       { label: 'Import…', icon: 'download', onClick: () => this.importMenu(anchor) },
       { label: 'Back up to Google Drive', icon: 'nDrive', onClick: () => backupToDrive() },
       { label: 'Restore from Google Drive…', icon: 'restore', onClick: () => restoreFromDrive(anchor, () => this.refresh()) },
@@ -247,8 +257,7 @@ export class Library {
         h('li', { class: 'set-card row' },
           h('div', { class: 'grow material-label' },
             h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category),
-            material.learningArea.formerTopic ? h('div', { class: 'muted' },
-              'Bisheriges Thema: ' + material.learningArea.formerTopic.name) : null),
+            this.entryTags(material)),
           h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + material.name,
             html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }))))
         : h('p', { class: 'muted' }, 'Noch keine Lernmaterialien vorhanden.'));
@@ -554,8 +563,7 @@ export class Library {
         h('div', { class: 'card-text' },
           h('div', { class: 'card-title' }, n.starred ? h('span', { class: 'star', html: icons.starOn }) : null, n.locked ? h('span', { class: 'star', html: icons.lock }) : null, n.title),
           h('div', { class: 'card-sub' }, trashed ? `Deleted ${timeAgo(n.trashed)}` : fmtDay(n.updated)),
-          n.formerTopic ? h('div', { class: 'former-topic muted', lang: 'de', title: n.formerTopic.name },
-            'Bisheriges Thema: ' + n.formerTopic.name) : null),
+          this.entryTags(n)),
         folder ? h('span', { class: 'fchip', style: '--fc:' + folder.color }, folder.name) : null,
         h('button', { class: 'icon-btn sm card-more', title: 'Note options', 'aria-label': 'Note options', html: icons.more, onClick: (e) => { e.stopPropagation(); trashed ? this.trashMenu(e.currentTarget, n) : this.noteMenu(e.currentTarget, n); } })));
     // hold: select (then tap more notes, or drag them onto a folder) — like Google Keep
@@ -681,6 +689,7 @@ export class Library {
   noteMenu(anchor, n) {
     menu(anchor, [
       { label: 'Open', icon: 'pen', onClick: () => this.openNote(n.id) },
+      { label: 'Tags bearbeiten', icon: 'text', onClick: async () => { if (await editNoteTags(n.id)) await this.refresh(); } },
       { label: 'Rename', icon: 'text', onClick: async () => {
         const t = await promptDialog('Rename note', n.title);
         if (t) { n.title = t; await touchMeta(n); this.render(); }
@@ -741,6 +750,41 @@ export class Library {
     return s;
   }
 
+  entryTags(entry) {
+    return tagChips((entry.tagIds || []).map((id) => this.tags.get(id)).filter(Boolean));
+  }
+
+  renderTags() {
+    return h('section', { class: 'grid-wrap', 'aria-label': 'Tag-Verwaltung' },
+      this.tags.size ? h('ul', { class: 'learning-tree' }, [...this.tags.values()].map((tag) =>
+        h('li', { class: 'set-card row wrap' }, h('b', { class: 'grow material-label' }, tag.name),
+          h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + tag.name, html: icons.more,
+            onClick: (e) => this.tagMenu(e.currentTarget, tag) }))))
+        : h('p', { class: 'muted' }, 'Tags können beim Bearbeiten von Notizen und Lernmaterialien angelegt werden.'));
+  }
+
+  tagMenu(anchor, tag) {
+    const update = async (name) => {
+      try {
+        await db.updateTag(tag.id, name);
+        localChanged();
+        await this.refresh();
+      } catch (error) {
+        toast(error.message || 'Der Tag konnte nicht geändert werden.');
+      }
+    };
+    menu(anchor, [
+      { label: 'Umbenennen', icon: 'text', onClick: async () => {
+        const name = await promptDialog('Tag umbenennen', tag.name, { ok: 'Speichern', cancel: 'Abbrechen' });
+        if (name) await update(name);
+      } },
+      { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {
+        if (await confirmDialog(`„${tag.name}“ löschen?`, 'Der Tag wird aus allen Notizen und Lernmaterialien entfernt.',
+          { ok: 'Löschen', cancel: 'Abbrechen' })) await update(null);
+      } },
+    ]);
+  }
+
   async editLearningNode(parent, existing) {
     const kind = existing?.learningArea.kind || (parent ? LEARNING_CHILD[parent.learningArea.kind] : 'year');
     const label = LEARNING_LABELS[kind];
@@ -750,12 +794,15 @@ export class Library {
     const fields = material ? await this.materialDialog(title, existing, actions)
       : { name: await promptDialog(title, existing?.name || '', actions) };
     if (!fields?.name) return;
-    const { name, category } = fields;
+    const { name, category, tagSelection } = fields;
     try {
       const entry = existing ? { id: existing.id, name } : {
         id: uid(), name, order: Date.now(), learningArea: { kind, parentId: parent?.id ?? null },
       };
-      if (material) entry.learningArea = { ...entry.learningArea, category };
+      if (material) {
+        entry.learningArea = { ...entry.learningArea, category };
+        entry.tagSelection = tagSelection;
+      }
       else if (!existing) entry.color = FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length];
       await saveLearningNode(entry, !!existing);
       if (parent && !material) this.expandedLearning.add(parent.id);
@@ -772,10 +819,14 @@ export class Library {
       const name = h('input', { class: 'input', value: existing?.name || '', required: true, pattern: '.*\\S.*' });
       const category = h('select', { class: 'input' }, MATERIAL_CATEGORIES.map((label) => h('option', {}, label)));
       category.value = existing?.learningArea.category || MATERIAL_CATEGORIES[0];
+      const picker = tagPicker(this.tags, existing?.tagIds);
       box.append(h('h3', {}, title), h('form', {
-        onSubmit: (e) => { e.preventDefault(); done({ name: name.value.trim(), category: category.value }); },
+        onSubmit: (e) => {
+          e.preventDefault();
+          done({ name: name.value.trim(), category: category.value, tagSelection: picker.selection() });
+        },
         onKeydown: (e) => { if (e.key === 'Escape') done(null); },
-      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category),
+      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category), picker.el,
       h('div', { class: 'dialog-actions' },
         h('button', { class: 'btn', type: 'button', onClick: () => done(null) }, cancel),
         h('button', { class: 'btn primary', type: 'submit' }, ok))));

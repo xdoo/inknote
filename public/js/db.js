@@ -7,10 +7,12 @@
 //   tombstones – deletions waiting to be synced
 //   bases      – ids each note had at its last sync (for merging offline edits)
 
+import { tagKey, tagIdForName } from './tags.js';
+import { uid } from './util.js';
 import { LEARNING_CHILD, MATERIAL_CATEGORIES, legacyLearningParents } from './learning.js';
 
 const DB_NAME = 'inknote';
-const VERSION = 2;
+const VERSION = 3;
 let dbp;
 
 function open() {
@@ -19,7 +21,7 @@ function open() {
     const req = indexedDB.open(DB_NAME, VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
-      for (const name of ['notes', 'bodies', 'subjects', 'assets', 'tombstones', 'bases']) {
+      for (const name of ['notes', 'bodies', 'subjects', 'assets', 'tombstones', 'bases', 'tags']) {
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
       }
     };
@@ -44,11 +46,11 @@ async function store(name, mode = 'readonly') {
   return db.transaction(name, mode).objectStore(name);
 }
 
-async function subjectTransaction(run, extraStores = []) {
+async function recordTransaction(name, run, extraStores = []) {
   const database = await open();
   return new Promise((resolve, reject) => {
-    const tx = database.transaction(['subjects', ...extraStores], 'readwrite');
-    const subjects = tx.objectStore('subjects');
+    const tx = database.transaction([name, ...extraStores], 'readwrite');
+    const records = tx.objectStore(name);
     let result, failure;
     const read = (request, apply) => {
       request.onsuccess = () => {
@@ -58,13 +60,48 @@ async function subjectTransaction(run, extraStores = []) {
     };
     tx.oncomplete = () => resolve(result);
     tx.onabort = () => reject(failure || tx.error);
-    run(subjects, tx, read);
+    run(records, tx, read);
   });
 }
 
 function changeSubjects(change, extraStores) {
-  return subjectTransaction((subjects, tx, read) =>
+  return recordTransaction('subjects', (subjects, tx, read) =>
     read(subjects.getAll(), (entries) => change(entries, subjects, tx)), extraStores);
+}
+
+async function prepareTags(selection) {
+  if (!selection) return selection;
+  return Promise.all(selection.map(async (draft) => draft.newTag
+    ? { ...draft, id: await tagIdForName(tagKey(draft.name)) } : draft));
+}
+
+function resolveTags(selection, tx, read, save) {
+  const tags = tx.objectStore('tags');
+  read(tags.getAll(), (entries) => {
+    const usedIds = new Set(entries.map((tag) => tag.id));
+    const active = entries.filter((entry) => !entry.deleted);
+    const byId = new Map(active.map((tag) => [tag.id, tag]));
+    const byName = new Map(active.map((tag) => [tagKey(tag.name), tag]));
+    const ids = new Set();
+    for (const draft of selection) {
+      if (!draft.newTag) {
+        if (byId.has(draft.id)) ids.add(draft.id);
+        continue;
+      }
+      const name = draft.name.trim();
+      if (!name) continue;
+      const key = tagKey(name);
+      let tag = byName.get(key);
+      if (!tag) {
+        tag = { id: usedIds.has(draft.id) ? uid() : draft.id, name, updated: Date.now() };
+        usedIds.add(tag.id);
+        byName.set(key, tag);
+        tags.put(tag);
+      }
+      ids.add(tag.id);
+    }
+    return save([...ids]);
+  });
 }
 
 export const db = {
@@ -73,6 +110,62 @@ export const db = {
   async put(name, value) { return wrap((await store(name, 'readwrite')).put(value)); },
   async del(name, id) { return wrap((await store(name, 'readwrite')).delete(id)); },
   async allSubjects() {
+    const entries = await this.migrateLearningSubjects();
+    return this.migrateFormerTopics(entries);
+  },
+  async migrateFormerTopics(entries) {
+    const notes = await this.all('notes');
+    const names = new Set([...notes.map((note) => note.formerTopic?.name),
+      ...entries.map((entry) => entry.learningArea?.formerTopic?.name)].map(tagKey).filter(Boolean));
+    const legacyIds = new Map(await Promise.all([...names].map(async (key) => [key, await tagIdForName(key)])));
+    if (!legacyIds.size && !notes.some((note) => note.formerTopic)
+      && !entries.some((entry) => entry.learningArea?.formerTopic)) return entries;
+    return recordTransaction('tags', (tags, tx, read) => {
+      read(tags.getAll(), (records) => {
+        const byId = new Map(records.map((tag) => [tag.id, tag]));
+        const byName = new Map(records.filter((tag) => !tag.deleted).map((tag) => [tagKey(tag.name), tag]));
+        const migrate = (entry, formerTopic) => {
+          const key = tagKey(formerTopic.name);
+          const id = legacyIds.get(key);
+          if (!id && key) return null;
+          let tag = byId.get(id) || byName.get(key);
+          if (!tag && id) {
+            // A generated tag must lose to an explicit rename on another device.
+            tag = { id, name: formerTopic.name.trim(), updated: 1 };
+            tags.put(tag);
+            byId.set(id, tag);
+            byName.set(key, tag);
+          }
+          return {
+            ...entry, tagIds: [...new Set([...(entry.tagIds || []), ...(tag && !tag.deleted ? [tag.id] : [])])],
+            updated: Math.max(Date.now(), (entry.updated || 0) + 1),
+          };
+        };
+        const subjectStore = tx.objectStore('subjects');
+        const noteStore = tx.objectStore('notes');
+        read(noteStore.getAll(), (current) => {
+          for (const note of current) {
+            if (!note.formerTopic) continue;
+            const migrated = migrate(note, note.formerTopic);
+            if (!migrated) continue;
+            delete migrated.formerTopic;
+            migrated.bodyRev = note.bodyRev || note.updated;
+            noteStore.put(migrated);
+          }
+        });
+        read(subjectStore.getAll(), (current) => current.map((entry) => {
+          if (!entry.learningArea?.formerTopic) return entry;
+          const migrated = migrate(entry, entry.learningArea.formerTopic);
+          if (!migrated) return entry;
+          migrated.learningArea = { ...entry.learningArea };
+          delete migrated.learningArea.formerTopic;
+          subjectStore.put(migrated);
+          return migrated;
+        }));
+      });
+    }, ['subjects', 'notes']);
+  },
+  async migrateLearningSubjects() {
     const entries = await this.all('subjects');
     const legacy = entries.filter(({ learningArea }) => typeof learningArea?.schoolYear === 'string'
       && typeof learningArea.subject === 'string' && !learningArea.kind);
@@ -141,7 +234,8 @@ export const db = {
     }, ['notes']);
   },
   async saveLearningNode(entry, edit = false) {
-    return changeSubjects((entries, store) => {
+    const selection = await prepareTags(entry.tagSelection);
+    return recordTransaction('subjects', (store, tx, read) => read(store.getAll(), (entries) => {
       const byId = new Map(entries.map((item) => [item.id, item]));
       const current = byId.get(entry.id);
       if (edit ? !current?.learningArea?.kind : current) throw new Error('Lernbereich wurde zwischenzeitlich geändert.');
@@ -165,12 +259,69 @@ export const db = {
       const saved = {
         ...(current || entry), name, learningArea: node, updated: Math.max(Date.now(), (current?.updated || 0) + 1),
       };
-      store.put(saved);
-      return saved;
+      delete saved.tagSelection;
+      const save = (tagIds) => {
+        if (tagIds) saved.tagIds = tagIds;
+        store.put(saved);
+        return saved;
+      };
+      return node.kind === 'material' && selection
+        ? resolveTags(selection, tx, read, save) : save();
+    }), ['tags']);
+  },
+  async putNoteMeta(meta) {
+    return recordTransaction('notes', (notes, tx, read) => read(notes.get(meta.id), (current) => {
+      if (current) {
+        // Editors hold metadata in memory while tags can change independently.
+        meta.tagIds = current.tagIds;
+        meta.formerTopic = current.formerTopic;
+        meta.updated = Math.max(meta.updated, (current.updated || 0) + 1);
+      }
+      notes.put(meta);
+    }));
+  },
+  async saveNoteTags(id, selection) {
+    const prepared = await prepareTags(selection);
+    return recordTransaction('notes', (notes, tx, read) => {
+      read(notes.get(id), (note) => {
+        if (!note || note.trashed) throw new Error('Die Notiz ist nicht mehr verfügbar.');
+        return resolveTags(prepared, tx, read, (tagIds) => notes.put({
+          ...note, tagIds, bodyRev: note.bodyRev || note.updated, updated: Math.max(Date.now(), (note.updated || 0) + 1),
+        }));
+      });
+    }, ['tags']);
+  },
+  async updateTag(id, name) {
+    return recordTransaction('tags', (tags, tx, read) => read(tags.getAll(), (entries) => {
+      const current = entries.find((tag) => tag.id === id && !tag.deleted);
+      if (!current) throw new Error('Der Tag ist nicht mehr verfügbar.');
+      const updated = Math.max(Date.now(), current.updated + 1);
+      if (name === null) {
+        tags.put({ id, deleted: true, updated });
+        return;
+      }
+      name = name.trim();
+      if (!name) throw new Error('Gib einen Namen für den Tag ein.');
+      if (entries.some((tag) => !tag.deleted && tag.id !== id && tagKey(tag.name) === tagKey(name))) {
+        throw new Error('Ein Tag mit diesem Namen ist bereits vorhanden.');
+      }
+      tags.put({ ...current, name, updated });
+    }));
+  },
+  async restoreTags(entries) {
+    return recordTransaction('tags', (tags, tx, read) => {
+      for (const tag of entries) {
+        if (typeof tag?.id !== 'string' || (!tag.deleted && !tagKey(tag.name))) continue;
+        read(tags.get(tag.id), (current) => {
+          if (current) return;
+          tags.put({ id: tag.id, name: tag.deleted ? undefined : tag.name.trim(), deleted: !!tag.deleted,
+            updated: Math.max(Date.now(), (tag.updated || 0) + 1) });
+        });
+      }
     });
   },
   async restoreSubjects(entries) {
-    return subjectTransaction((subjects, tx, read) => {
+    return recordTransaction('subjects', (subjects, tx, read) => {
       const tombstones = tx.objectStore('tombstones');
       for (const entry of entries) {
         read(subjects.get(entry.id), (current) => {
@@ -185,8 +336,17 @@ export const db = {
       }
     }, ['tombstones']);
   },
-  async applySubjectChange(change) {
-    return subjectTransaction((subjects, tx, read) => {
+  async applyRecordChange(change) {
+    if (change.kind === 'tag') {
+      return recordTransaction('tags', (tags, tx, read) => read(tags.get(change.id), (local) => {
+        if (!change.deleted && (local?.deleted || local?.updated > change.updated)) return false;
+        if (local?.syncedUpdated === change.updated && !!local.deleted === !!change.deleted) return false;
+        const data = change.deleted ? { deleted: true } : { name: change.data.name };
+        tags.put({ ...data, id: change.id, updated: change.updated, syncedUpdated: change.updated });
+        return true;
+      }));
+    }
+    return recordTransaction('subjects', (subjects, tx, read) => {
       const tombstones = tx.objectStore('tombstones');
       read(tombstones.get('subject:' + change.id), (pending) => {
         if (pending) {
@@ -206,17 +366,17 @@ export const db = {
       });
     }, ['tombstones']);
   },
-  async acknowledgeSubject(change) {
-    return subjectTransaction((subjects, tx, read) => {
-      if (change.deleted) {
+  async acknowledgeRecord(change) {
+    return recordTransaction(change.kind === 'tag' ? 'tags' : 'subjects', (records, tx, read) => {
+      if (change.deleted && change.kind === 'subject') {
         const tombstones = tx.objectStore('tombstones');
         const key = 'subject:' + change.id;
         read(tombstones.get(key), (pending) => {
           if (pending?.updated === change.updated) tombstones.delete(key);
         });
       } else {
-        read(subjects.get(change.id), (local) => {
-          if (local && (local.updated || 1) === change.updated) subjects.put({ ...local, syncedUpdated: change.updated });
+        read(records.get(change.id), (local) => {
+          if (local && (local.updated || 1) === change.updated) records.put({ ...local, syncedUpdated: change.updated });
         });
       }
     }, ['tombstones']);

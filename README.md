@@ -59,7 +59,7 @@ Works offline, installs to your home screen, and syncs automatically across all 
 - Free account (**Continue with Google** or email) → automatic background sync of notes, folders, images, PDFs and audio
 - Fully offline: everything saves on the device first and syncs when you're back online; if the same note was edited on two devices, both sets of changes are merged (nothing written offline is lost)
 - Sync status in the editor: Offline · Syncing · Synced
-- Backup export / import
+- Shared tags for notes and learning materials, including sync and backup export / import
 
 ## Install on iPad / iPhone
 Open https://inknote.pages.dev in Safari → **Share → Add to Home Screen**. Rotation, split view and Stage Manager resize automatically.
@@ -133,10 +133,6 @@ und einen Titel und eine Kategorie speichern. Das Menü eines Materials bietet
 **Bearbeiten** und **Löschen**. Der Baum zeigt auch die Anzahl der
 Lernmaterialien pro Fach.
 
-Wer bereits einem Unterrichtsthema zugeordnete Einträge hat, findet sie nach
-dem Update im zugehörigen Fach mit dem Hinweis **Bisheriges Thema**. Auch
-ältere Sicherungen werden beim Import entsprechend übernommen.
-
 Nach dem Neuladen muss das Material mit seinem aktuellen Titel und seiner
 Kategorie sichtbar sein. Für den Synchronisierungstest mit demselben lokalen
 Konto zwei Browserprofile anmelden. Anlegen, Bearbeiten und Löschen jeweils
@@ -145,6 +141,30 @@ im anderen Profil nach der Synchronisierung kontrollieren.
 `npm test` prüft die Lernbereichshierarchie, die Speicherung, die
 Wiederherstellung aus Sicherungen und die Synchronisierung mit einer
 simulierten API.
+
+### Tags lokal prüfen
+
+Nach dem lokalen Start unter <http://localhost:8801> im Menü einer Notiz
+**Tags bearbeiten** wählen. Derselbe Dialog ist auch im Notizeditor verfügbar.
+Bei Lernmaterialien steht dieselbe Tag-Auswahl beim Anlegen und unter
+**Bearbeiten** zur Verfügung. Einen Tag eingeben, mit **Hinzufügen** übernehmen
+und speichern. In einem zweiten Eintrag denselben Tag aus der Auswahl
+übernehmen. Das Kreuz an einem Tag entfernt seine Zuordnung zum aktuellen
+Eintrag. In der Seitenleiste unter **Tags** den Tag umbenennen und löschen.
+Die Übersichten der zugeordneten Einträge zeigen den geänderten Namen und
+entfernen den Tag nach dem Löschen.
+
+Frühere Unterrichtsthemen erscheinen automatisch als Tags in den zugehörigen
+Notizen und Lernmaterialien. Dasselbe gilt beim Import älterer Sicherungen.
+Eine neue Sicherung enthält den Tag-Bestand und die Zuordnungen. Zum Prüfen
+eine Sicherung exportieren und in einem frischen Browserprofil importieren.
+Für die Synchronisierung beide Profile mit demselben lokalen Konto verbinden
+und Anlegen, Umbenennen und Löschen im jeweils anderen Profil kontrollieren.
+
+`npm test` deckt die Zuordnung, die Migration, die Wiederherstellung und die
+Synchronisierung mit einer simulierten API ab. Gleichzeitige Änderungen an
+der Zuordnung desselben Eintrags folgen der bestehenden Synchronisierungslogik
+für dessen Metadaten.
 
 ## Deploy your own (Cloudflare Pages + D1)
 1. `npx wrangler d1 create inknote` and put the id in `wrangler.toml`

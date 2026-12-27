@@ -1,6 +1,7 @@
 // The note editor: continuous page canvas, Apple Pencil / touch / mouse input,
 // tools, Procreate-style gestures, clipboard, undo, audio synced with ink.
 import { h, uid, clamp, debounce, toast, fmtTime, pickFile, saveFile, safeName, loadImage } from './util.js';
+import { editNoteTags } from './tag-picker.js';
 import { icons } from './icons.js';
 import { settings, saveSettings, fingerDraws, applyTheme } from './settings.js';
 import { drawStroke, drawLiveStroke, itemBBox, invalidate, strokeHit, strokeHitSegment, splitStroke, lassoHit, transformItem, round2, inkColor, openTapes } from './ink.js';
@@ -2493,6 +2494,7 @@ export class Editor {
 
   noteMenu(anchor) {
     menu(anchor, [
+      { label: 'Tags bearbeiten', icon: 'text', onClick: () => editNoteTags(this.meta.id) },
       { label: 'Rename note…', icon: 'text', onClick: () => { this.titleInput.focus(); this.titleInput.select(); } },
       { label: 'Find in note', icon: 'search', onClick: () => this.findPanel() },
       { label: 'Go to page…', icon: 'pages', onClick: () => this.goToPage() },

@@ -98,14 +98,14 @@ export async function saveNote(meta, body) {
   meta.text = (meta.kind === 'quick' ? (body.quick && body.quick.text) || ''
     : body.pages.flatMap((p) => p.items.filter((i) => i.type === 'text').map((i) => i.text)).join(' ')).slice(0, 4000);
   await db.put('bodies', body);
-  await db.put('notes', meta);
+  await db.putNoteMeta(meta);
   localChanged();
 }
 
 // Metadata-only change (rename, move, trash…).
 export async function touchMeta(meta) {
   meta.updated = Date.now();
-  await db.put('notes', meta);
+  await db.putNoteMeta(meta);
   localChanged();
 }
 
@@ -256,8 +256,10 @@ async function unpackAssets(assets) {
 }
 
 export async function exportNoteFile(meta) {
+  meta = await db.get('notes', meta.id) || meta;
   const body = await db.get('bodies', meta.id);
-  const data = { format: 'inknote-note', version: 1, meta: { ...meta, thumb: null }, body, assets: await packAssets(noteAssetIds(body)) };
+  const tags = (await db.all('tags')).filter((tag) => !tag.deleted && meta.tagIds?.includes(tag.id));
+  const data = { format: 'inknote-note', version: 1, tags, meta: { ...meta, thumb: null, tagIds: tags.map((tag) => tag.id) }, body, assets: await packAssets(noteAssetIds(body)) };
   await saveFile(new Blob([JSON.stringify(data)], { type: 'application/json' }), safeName(meta.title) + '.inknote.json');
 }
 
@@ -277,7 +279,7 @@ export async function buildBackup() {
     noteAssetIds(body).forEach((i) => ids.add(i));
     notes.push({ meta: m, body });
   }
-  const data = { format: 'inknote-backup', version: 1, created: Date.now(), subjects, notes, assets: await packAssets(ids) };
+  const data = { format: 'inknote-backup', version: 1, created: Date.now(), subjects, notes, tags: await db.all('tags'), assets: await packAssets(ids) };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
 }
 
@@ -287,15 +289,18 @@ export async function importFile(file) {
   const fmt = String(data.format || '').replace('inkwell', 'inknote');
   if (fmt === 'inknote-note') {
     await unpackAssets(data.assets);
+    await db.restoreTags(data.tags || []);
     const id = uid();
     const now = Date.now();
     await db.put('bodies', { ...data.body, id });
     await db.put('notes', { ...data.meta, id, subjectId: null, updated: now, bodyRev: now, syncedUpdated: undefined });
+    await db.allSubjects();
     localChanged();
     return 1;
   }
   if (fmt === 'inknote-backup') {
     await unpackAssets(data.assets);
+    await db.restoreTags(data.tags || []);
     await db.restoreSubjects(data.subjects || []);
     let n = 0;
     for (const { meta, body } of data.notes) {

@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import { beforeEach, test } from 'node:test';
 import 'fake-indexeddb/auto';
 import { db } from '../public/js/db.js';
+import { tagIdForName } from '../public/js/tags.js';
 import { learningTree } from '../public/js/learning.js';
 globalThis.document = {};
 globalThis.window = new EventTarget();
 
 const {
-  buildBackup, createNote, deleteSubject, importFile, saveLearningNode, saveSubject, trashNote,
+  buildBackup, createNote, deleteSubject, importFile, saveLearningNode, saveNote, saveSubject, trashNote,
 } = await import('../public/js/notes.js');
 
-const stores = ['subjects', 'notes', 'bodies', 'tombstones', 'bases', 'assets'];
+const stores = ['subjects', 'notes', 'bodies', 'tombstones', 'bases', 'assets', 'tags'];
 const reset = () => Promise.all(stores.map((name) => db.clear(name)));
 beforeEach(reset);
 
@@ -207,7 +208,10 @@ test('converts the flat format and preserves the original topic information', as
   const ids = await migratedIds();
   const migrated = await db.get('notes', note.id);
   assert.equal(migrated.subjectId, ids[1]);
-  assert.deepEqual(migrated.formerTopic, { id: 'b', name: 'Formen' });
+  assert.equal(migrated.formerTopic, undefined);
+  const [tag] = await db.all('tags');
+  assert.equal(tag.name, 'Formen');
+  assert.deepEqual(migrated.tagIds, [tag.id]);
   assert.equal(migrated.bodyRev, note.bodyRev);
   assert.deepEqual(await migratedIds(), ids);
   assert.deepEqual(await db.get('notes', note.id), migrated);
@@ -238,20 +242,23 @@ test('migrates a three-level backup with multiple topics into the same subject',
   await importFile(backup);
   const [active, trashed, unaffected] = await Promise.all(notes.map((note) => db.get('notes', note.id)));
   assert.equal(active.subjectId, subject);
-  assert.deepEqual(active.formerTopic, { id: 'fractions', name: 'Brüche' });
+  assert.equal(active.formerTopic, undefined);
+  assert.deepEqual(active.tagIds, [await tagIdForName('brüche')]);
   assert.equal(trashed.subjectId, subject);
   assert.equal(trashed.trashed, notes[1].trashed);
-  assert.deepEqual(trashed.formerTopic, { id: 'geometry', name: 'Geometrie' });
+  assert.equal(trashed.formerTopic, undefined);
+  assert.deepEqual(trashed.tagIds, [await tagIdForName('geometrie')]);
   assert.equal(unaffected.subjectId, otherSubject);
   assert.deepEqual(await db.all('bodies'), bodies);
   const entries = await db.allSubjects();
   const tree = learningTree(entries);
   assert.deepEqual(tree.children(await db.get('subjects', subject)).map((item) => item.id), ['book']);
   assert.deepEqual((await db.get('subjects', 'book')).learningArea, {
-    kind: 'material', parentId: subject, category: 'Schulbuch', formerTopic: { id: 'geometry', name: 'Geometrie' },
+    kind: 'material', parentId: subject, category: 'Schulbuch',
   });
+  assert.deepEqual((await db.get('subjects', 'book')).tagIds, trashed.tagIds);
   await deleteSubject({ id: subject });
-  assert.deepEqual((await db.get('notes', active.id)).formerTopic, active.formerTopic);
+  assert.deepEqual((await db.get('notes', active.id)).tagIds, active.tagIds);
 });
 
 test('sync migrates previous topic assignments and propagates branch deletions', async (t) => {
@@ -306,7 +313,7 @@ test('sync migrates previous topic assignments and propagates branch deletions',
   const syncA = await import('../public/js/sync.js?device=a');
   await syncA.syncNow();
   assert.equal(syncA.getStatus().state, 'synced');
-  assert.equal(remote.size, 10);
+  assert.equal(remote.size, 11);
   assert.equal(remote.get('subject:book').data.learningArea.category, 'Schulbuch');
   assert.deepEqual(remote.get('subject:' + topic).data.learningArea, { kind: 'topic', parentId: years[0] + ':Biologie' });
 
@@ -315,7 +322,9 @@ test('sync migrates previous topic assignments and propagates branch deletions',
   const syncB = await import('../public/js/sync.js?device=b');
   await syncB.syncNow();
   assert.equal(syncB.getStatus().state, 'synced');
-  assert.deepEqual(remote.get('note:' + note.id).data.formerTopic, { id: topic, name: 'Grundlagen' });
+  const tagId = await tagIdForName('grundlagen');
+  assert.deepEqual(remote.get('note:' + note.id).data.tagIds, [tagId]);
+  assert.equal(remote.get('tag:' + tagId).data.name, 'Grundlagen');
   assert.equal((await db.get('notes', note.id)).subjectId, subject);
   assert.equal((await db.get('subjects', 'book')).name, 'Kapitel 3');
   assert.equal((await db.get('subjects', 'book')).learningArea.parentId, subject);
@@ -326,7 +335,7 @@ test('sync migrates previous topic assignments and propagates branch deletions',
     ...book, updated: book.updated + 1, seq: ++seq,
     data: { ...book.data, name: 'Späte Änderung', learningArea: { kind: 'material', parentId: topic, category: 'Schulbuch' } },
   });
-  const { formerTopic, ...oldMeta } = remoteNote.data;
+  const { tagIds, ...oldMeta } = remoteNote.data;
   remote.set('note:' + note.id, {
     ...remoteNote, updated: remoteNote.updated + 1, seq: ++seq,
     data: { ...oldMeta, title: 'Späte Notizänderung', subjectId: topic },
@@ -336,7 +345,15 @@ test('sync migrates previous topic assignments and propagates branch deletions',
   assert.equal(remote.get('subject:book').data.name, 'Späte Änderung');
   assert.equal(remote.get('note:' + note.id).data.subjectId, subject);
   assert.equal(remote.get('note:' + note.id).data.title, 'Späte Notizänderung');
-  assert.deepEqual(remote.get('note:' + note.id).data.formerTopic, formerTopic);
+  assert.deepEqual(remote.get('note:' + note.id).data.tagIds, tagIds);
+  assert.deepEqual(remote.get('subject:book').data.tagIds, tagIds);
+
+  await db.updateTag(tagId, 'Grundwissen');
+  await syncB.syncNow();
+  assert.equal(remote.get('tag:' + tagId).data.name, 'Grundwissen');
+  await db.updateTag(tagId, null);
+  await syncB.syncNow();
+  assert.equal(remote.get('tag:' + tagId).deleted, 1);
 
   await saveMaterial('book', subject, 'Hefteintrag', 'Zusammenfassung', true);
   await deleteSubject({ id: 'exercise' });
@@ -361,4 +378,70 @@ test('sync migrates previous topic assignments and propagates branch deletions',
   await assertHierarchy(years.slice(1));
   assert.equal((await db.get('notes', note.id)).subjectId, null);
   assert.ok(await db.get('bodies', note.id));
+  assert.equal((await db.get('tags', tagId)).deleted, true);
+});
+
+test('shares a tag catalog across entry types and preserves tags through autosave and backup', async () => {
+  await add('year', 'year', null);
+  await add('subject', 'subject', 'year');
+  const staleEditor = await createNote({ kind: 'quick' });
+  await db.saveNoteTags(staleEditor.id, [
+    { name: ' Prüfung ', newTag: true }, { name: 'Zusammenfassung', newTag: true },
+  ]);
+  const [exam, summary] = (await db.all('tags')).sort((a, b) => a.name.localeCompare(b.name));
+  const created = await saveLearningNode({
+    id: 'book', name: 'Kapitel 3', learningArea: { kind: 'material', parentId: 'subject', category: 'Schulbuch' },
+    tagSelection: [{ name: 'prüfung', newTag: true }, summary],
+  });
+  assert.deepEqual(created.tagIds, [exam.id, summary.id]);
+  assert.equal((await db.all('tags')).length, 2);
+  await assert.rejects(db.updateTag(exam.id, 'zusammenfassung'), /bereits vorhanden/);
+  await saveNote(staleEditor, await db.get('bodies', staleEditor.id));
+  assert.deepEqual((await db.get('notes', staleEditor.id)).tagIds, [exam.id, summary.id]);
+  await db.saveNoteTags(staleEditor.id, [exam]);
+  assert.deepEqual((await db.get('notes', staleEditor.id)).tagIds, [exam.id]);
+  assert.deepEqual((await db.get('subjects', created.id)).tagIds, [exam.id, summary.id]);
+
+  await db.updateTag(exam.id, 'Klausur');
+  await db.updateTag(summary.id, null);
+  const backup = await buildBackup();
+  await reset();
+  await importFile(backup);
+  assert.equal((await db.get('tags', exam.id)).name, 'Klausur');
+  assert.equal((await db.get('tags', summary.id)).deleted, true);
+  assert.deepEqual((await db.get('notes', staleEditor.id)).tagIds, [exam.id]);
+  assert.deepEqual((await db.get('subjects', created.id)).tagIds, [exam.id, summary.id]);
+  const deleted = await db.get('tags', summary.id);
+  assert.equal(await db.applyRecordChange({
+    kind: 'tag', id: deleted.id, updated: deleted.updated + 1, data: { name: 'Alter Stand' },
+  }), false);
+  await db.saveNoteTags(staleEditor.id, [{ name: summary.name, newTag: true }]);
+  const [replacement] = (await db.get('notes', staleEditor.id)).tagIds;
+  assert.notEqual(replacement, summary.id);
+  assert.equal((await db.get('tags', replacement)).name, summary.name);
+});
+
+test('migrates formerTopic metadata from backups without topic redirects', async () => {
+  const note = await createNote({ kind: 'quick' });
+  const body = await db.get('bodies', note.id);
+  const formerTopic = { id: 'old', name: 'Geometrie' };
+  const subjects = [
+    { id: 'year', name: 'Schuljahr', learningArea: { kind: 'year', parentId: null } },
+    { id: 'subject', name: 'Mathematik', learningArea: { kind: 'subject', parentId: 'year' } },
+    { id: 'book', name: 'Kapitel 3', learningArea: { kind: 'material', parentId: 'subject', category: 'Schulbuch', formerTopic } },
+  ];
+  const backup = new Blob([JSON.stringify({ format: 'inknote-backup', subjects,
+    notes: [{ meta: { ...note, subjectId: 'subject', formerTopic }, body }] })]);
+  await reset();
+  await importFile(backup);
+  const [tag] = await db.all('tags');
+  assert.equal(tag.name, formerTopic.name);
+  assert.deepEqual((await db.get('notes', note.id)).tagIds, [tag.id]);
+  assert.deepEqual((await db.get('subjects', 'book')).tagIds, [tag.id]);
+
+  await db.updateTag(tag.id, null);
+  await db.put('notes', { ...note, formerTopic });
+  await db.allSubjects();
+  assert.deepEqual((await db.get('notes', note.id)).tagIds, []);
+  assert.equal((await db.get('tags', tag.id)).deleted, true);
 });

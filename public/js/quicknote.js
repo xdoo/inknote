@@ -1,6 +1,7 @@
 // Quick note: a typed note like Google Keep — fast on phones, with lists,
 // checklists and smart maths (each line works out its sum; lists get totals).
 import { h, debounce, toast, saveFile, safeName } from './util.js';
+import { editNoteTags } from './tag-picker.js';
 import { icons } from './icons.js';
 import { menu, confirmDialog } from './ui.js';
 import { saveNote, trashNote, deleteForever } from './notes.js';
@@ -298,6 +299,7 @@ export class QuickNote {
 
   moreMenu(anchor) {
     menu(anchor, [
+      { label: 'Tags bearbeiten', icon: 'text', onClick: () => editNoteTags(this.meta.id) },
       { label: 'Save to Google Drive', icon: 'nDrive', onClick: () => { this.save.flush(); saveToDrive(this.meta, this.body); } },
       { label: 'Copy text', icon: 'copy', onClick: () => this.copy() },
       { label: 'Download as .txt', icon: 'download', onClick: () => saveFile(new Blob([this.text()], { type: 'text/plain' }), safeName(this.meta.title) + '.txt') },

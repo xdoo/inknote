@@ -170,18 +170,24 @@ export async function onRequest({ request: req, env, params }) {
       const list = Array.isArray(b.items) ? b.items.slice(0, 100) : [];
       const accepted = [];
       for (const it of list) {
-        if (!['note', 'subject', 'prefs'].includes(it.kind) || typeof it.id !== 'string' || it.id.length > 80) continue;
+        if (!['note', 'subject', 'prefs', 'tag'].includes(it.kind) || typeof it.id !== 'string' || it.id.length > 80) continue;
+        if (it.kind === 'tag' && !it.deleted && (typeof it.data?.name !== 'string' || !it.data.name.trim())) continue;
         const updated = Number(it.updated) || 0;
         const cur = await env.DB.prepare('SELECT updated, body_key FROM items WHERE user_id = ? AND kind = ? AND id = ?').bind(user.id, it.kind, it.id).first();
-        if (cur && cur.updated > updated) continue; // server copy is newer
+        if (cur && cur.updated > updated && !(it.kind === 'tag' && it.deleted)) continue; // server copy is newer
         // the client edited an older version than the server has (another device
         // wrote meanwhile): refuse, the client pulls, merges and pushes again
         if (cur && it.kind === 'note' && !it.deleted && it.base != null && Number(it.base) !== cur.updated && cur.updated !== updated) continue;
         const data = it.deleted ? null : JSON.stringify(it.data || {}).slice(0, 400000);
         const bodyKey = it.deleted ? null : (it.kind === 'note' && validKey(it.body_key || '') ? it.body_key : null);
         const seq = await nextSeq(env, user.id);
-        await env.DB.prepare('INSERT OR REPLACE INTO items (user_id, kind, id, updated, deleted, seq, data, body_key) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        const saved = await env.DB.prepare(`INSERT INTO items (user_id, kind, id, updated, deleted, seq, data, body_key)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          ON CONFLICT (user_id, kind, id) DO UPDATE SET updated = excluded.updated, deleted = excluded.deleted,
+            seq = excluded.seq, data = excluded.data, body_key = excluded.body_key
+          WHERE excluded.kind <> 'tag' OR excluded.deleted = 1 OR (items.deleted = 0 AND items.updated <= excluded.updated)`)
           .bind(user.id, it.kind, it.id, updated, it.deleted ? 1 : 0, seq, data, bodyKey).run();
+        if (!saved.meta.changes) continue;
         if (cur && cur.body_key && cur.body_key !== bodyKey) await deleteBlob(env, user.id, cur.body_key);
         accepted.push(it.kind + ':' + it.id);
       }

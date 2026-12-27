@@ -901,5 +901,8 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 .subject-section-header .btn { flex: none; width: 11em; padding-inline: 8px; }
 .subject-section-title { min-width: 0; margin: 0; font-size: clamp(16px, 5vw, 19px); overflow-wrap: anywhere; }
 .subject-materials { margin-bottom: 24px; }
-.former-topic { font-size: 12px; overflow-wrap: anywhere; }
+.tag-picker { min-width: 0; margin: 8px 0 0; padding: 0; border: 0; }
+.tag-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0; margin: 4px 0 0; list-style: none; }
+.tag-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); font-size: 12px; overflow-wrap: anywhere; }
+.tag-chip button { min-width: 24px; min-height: 24px; font-size: 18px; }
 .material-label { min-width: 0; overflow-wrap: anywhere; }

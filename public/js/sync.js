@@ -189,7 +189,12 @@ async function push() {
     items.push({ kind: 'note', id: n.id, updated: n.updated, deleted: 0, data: serverMeta(n), body_key: bodyKey, base: n.syncedUpdated, _n: n });
   }
   for (const s of subjects) {
-    if ((s.updated || 1) !== s.syncedUpdated) items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order, learningArea: s.learningArea }, _s: s });
+    if ((s.updated || 1) !== s.syncedUpdated) items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order, learningArea: s.learningArea, tagIds: s.tagIds }, _s: s });
+  }
+  for (const tag of await db.all('tags')) {
+    if (tag.updated !== tag.syncedUpdated) {
+      items.push({ kind: 'tag', id: tag.id, updated: tag.updated, deleted: tag.deleted ? 1 : 0, data: { name: tag.name } });
+    }
   }
   // my fonts (Google fonts list + uploaded font files) follow the account
   if (fontsDirty()) {
@@ -216,19 +221,19 @@ async function push() {
       const key = it.kind + ':' + it.id;
       if (it._t) {
         if (it.kind === 'subject') {
-          if (ok.has(key)) await db.acknowledgeSubject(it);
+          if (ok.has(key)) await db.acknowledgeRecord(it);
           else refused++;
         } else await db.del('tombstones', it._t.id);
         continue;
       }
       if (it._f) { if (ok.has(key)) markFontsSynced(it._f); continue; }
-      if (!ok.has(key)) { if (it._n || it._s) refused++; continue; }
+      if (!ok.has(key)) { refused++; continue; }
       if (it._n) {
         const cur = await db.get('notes', it.id);
         if (cur && cur.updated === it.updated) { cur.syncedUpdated = it.updated; cur.syncedBodyRev = cur.bodyRev || cur.updated; await db.put('notes', cur); }
         if (pushedBodies.has(it.id)) await setBase(it.id, bodyIds(pushedBodies.get(it.id)));
-      } else if (it._s) {
-        await db.acknowledgeSubject(it);
+      } else if (it._s || it.kind === 'tag') {
+        await db.acknowledgeRecord(it);
       }
     }
   }
@@ -245,8 +250,8 @@ async function pull() {
         if (!it.deleted && it.data && it.updated !== fs.syncedUpdated && it.updated !== fs.updated) { applyRemoteFonts(it.data, it.updated); changed = true; }
         continue;
       }
-      if (it.kind === 'subject') {
-        if (await db.applySubjectChange(it)) changed = true;
+      if (it.kind === 'subject' || it.kind === 'tag') {
+        if (await db.applyRecordChange(it)) changed = true;
       } else if (it.kind === 'note') {
         const local = await db.get('notes', it.id);
         const localDirty = local && local.updated !== local.syncedUpdated;
@@ -302,7 +307,10 @@ async function pull() {
     save();
     more = res.more;
   }
-  if (changed) window.dispatchEvent(new Event('inknote-remote-change'));
+  if (changed) {
+    await db.allSubjects();
+    window.dispatchEvent(new Event('inknote-remote-change'));
+  }
 }
 
 function notifyNote(id, deleted) {
