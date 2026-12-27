@@ -15,7 +15,7 @@ import { templateGallery, templateCard } from './gallery.js';
 import { saveToDrive, backupToDrive, restoreFromDrive, driveInfo } from './drive.js';
 import { account, onStatus, signIn, signUp, signOut, updateName, deleteAccount, syncNow, getStatus, signInGoogle, serverConfig } from './sync.js';
 
-const LEARNING_LABELS = { year: 'Schuljahr', subject: 'Fach', topic: 'Unterrichtsthema', material: 'Lernmaterial' };
+const LEARNING_LABELS = { year: 'Schuljahr', subject: 'Fach', material: 'Lernmaterial' };
 
 const NOTE_TABS = ['all', 'recent', 'fav', 'unfiled'];
 // "13 Oct, 2026"
@@ -54,15 +54,20 @@ export class Library {
   }
 
   async refresh() {
+    const entries = (await db.allSubjects()).sort((a, b) => (a.order || 0) - (b.order || 0));
     const all = await db.all('notes');
-    const wasLearningArea = this.folders?.some((f) => f.learningArea && f.id === this.currentFolderId());
     this.notes = all.filter((n) => !n.trashed);
     this.trash = all.filter((n) => n.trashed);
-    const entries = (await db.allSubjects()).sort((a, b) => (a.order || 0) - (b.order || 0));
+    const previousFolder = this.folders?.find((f) => f.id === this.currentFolderId());
     this.learning = learningTree(entries);
     this.folders = entries.filter((entry) => !entry.learningArea || this.learning.paths.has(entry.id));
-    if (this.currentFolderId() && !this.folders.some((f) => f.id === this.currentFolderId())) this.go(wasLearningArea ? 'learning' : 'home');
-    else this.render();
+    const folderId = this.currentFolderId();
+    if (folderId && !this.folders.some((f) => f.id === folderId)) {
+      const area = entries.find((entry) => entry.id === folderId)?.learningArea;
+      const formerSubject = area?.kind === 'topic' && this.learning.paths.has(area.parentId);
+      if (formerSubject) this.go('folder:' + area.parentId);
+      else this.go(area || previousFolder?.learningArea ? 'learning' : 'home');
+    } else this.render();
   }
 
   go(view) {
@@ -173,14 +178,16 @@ export class Library {
         h('span', { html: icons.nLeft }), folder.learningArea ? 'Lernbereiche' : 'All Notes') : null,
       folder?.learningArea ? h('p', { class: 'learning-path muted' }, this.learning.paths.get(folder.id).join(' / ')) : null,
       h('h1', {}, folder ? h('span', { class: 'fdot big', style: { background: folder.color } }) : null, title,
-        folder ? h('button', { class: 'icon-btn title-more', 'aria-label': folder.learningArea ? 'Optionen für Unterrichtsthema' : 'Folder options', html: icons.more, onClick: (e) => this.folderMenu(e.currentTarget, folder) }) : null),
+        folder ? h('button', { class: 'icon-btn title-more', 'aria-label': folder.learningArea ? 'Optionen für Fach' : 'Folder options', html: icons.more, onClick: (e) => this.folderMenu(e.currentTarget, folder) }) : null),
       tabs ? h('div', { class: 'tabs', role: 'tablist' }, [['all', 'All Notes'], ['recent', 'Recents'], ['fav', 'Favorites'], ['unfiled', 'Unfiled']].map(([v, l]) =>
         h('button', { class: 'tab' + (this.view === v ? ' on' : ''), role: 'tab', onClick: () => this.go(v) }, l))) : null));
     if (this.view === 'trash') main.append(h('p', { class: 'muted pad-x' }, 'Notes stay here for 30 days, then they are deleted for good.'));
     this.grid = h('div', { class: 'grid' + (settings.libView === 'list' ? ' list' : '') + (this.selecting ? ' selecting' : '') });
     main.append(h('div', { class: 'grid-wrap' }, folder?.learningArea ? this.renderMaterials(folder) : null,
-      folder?.learningArea ? h('section', { 'aria-labelledby': 'topic-notes', lang: 'de' },
-        h('h2', { id: 'topic-notes', class: 'topic-section-title' }, 'Notizen'), this.grid) : this.grid));
+      folder?.learningArea ? h('section', { 'aria-labelledby': 'subject-notes' },
+        h('div', { class: 'row wrap subject-section-header', lang: 'de' },
+          h('h2', { id: 'subject-notes', class: 'grow subject-section-title' }, 'Notizen'),
+          h('button', { class: 'btn', onClick: () => this.create() }, 'Notiz anlegen')), this.grid) : this.grid));
     if (this.selecting) {
       this.pickBar = h('div', { class: 'pick-bar' });
       main.append(this.pickBar);
@@ -226,16 +233,18 @@ export class Library {
     return [...(this.learning.paths.get(folder.id) || []), folder.name].join(' / ');
   }
 
-  renderMaterials(topic) {
-    const materials = this.learning.children(topic);
-    return h('section', { class: 'topic-materials', 'aria-labelledby': 'topic-materials', lang: 'de' },
-      h('div', { class: 'row wrap' },
-        h('h2', { id: 'topic-materials', class: 'grow topic-section-title' }, 'Lernmaterialien'),
-        h('button', { class: 'btn', onClick: () => this.editLearningNode(topic) }, 'Lernmaterial anlegen')),
+  renderMaterials(subject) {
+    const materials = this.learning.children(subject);
+    return h('section', { class: 'subject-materials', 'aria-labelledby': 'subject-materials', lang: 'de' },
+      h('div', { class: 'row wrap subject-section-header' },
+        h('h2', { id: 'subject-materials', class: 'grow subject-section-title' }, 'Lernmaterialien'),
+        h('button', { class: 'btn', onClick: () => this.editLearningNode(subject) }, 'Lernmaterial anlegen')),
       materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) =>
         h('li', { class: 'set-card row' },
           h('div', { class: 'grow material-label' },
-            h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category)),
+            h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category),
+            material.learningArea.formerTopic ? h('div', { class: 'muted' },
+              'Bisheriges Thema: ' + material.learningArea.formerTopic.name) : null),
           h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + material.name,
             html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }))))
         : h('p', { class: 'muted' }, 'Noch keine Lernmaterialien vorhanden.'));
@@ -243,32 +252,37 @@ export class Library {
 
   renderLearningAreas() {
     const years = this.learning.children(null);
+    const noteCounts = new Map();
+    for (const note of this.notes) noteCounts.set(note.subjectId, (noteCounts.get(note.subjectId) || 0) + 1);
     return h('div', { class: 'grid-wrap learning-areas', lang: 'de' },
       h('button', { class: 'btn primary', onClick: () => this.editLearningNode(null) }, 'Schuljahr anlegen'),
-      years.length ? h('ul', { class: 'learning-tree' }, years.map((year) => this.renderLearningNode(year)))
+      years.length ? h('ul', { class: 'learning-tree' }, years.map((year) => this.renderLearningNode(year, noteCounts)))
         : h('p', { class: 'muted' }, 'Noch keine Schuljahre.'));
   }
 
-  renderLearningNode(entry) {
-    const { kind } = entry.learningArea;
-    const topic = kind === 'topic';
+  renderLearningNode(entry, noteCounts) {
+    const subject = entry.learningArea.kind === 'subject';
     const kids = this.learning.children(entry);
     const expanded = this.expandedLearning.has(entry.id);
-    const nested = topic ? null : h('ul', { class: 'learning-tree', hidden: !expanded }, kids.length
-      ? kids.map((child) => this.renderLearningNode(child))
-      : h('li', { class: 'muted' }, kind === 'year' ? 'Noch keine Fächer.' : 'Noch keine Unterrichtsthemen.'));
-    const open = h('button', { class: 'row grow learning-topic', 'aria-expanded': topic ? null : String(expanded),
+    const nested = subject ? null : h('ul', { class: 'learning-tree', hidden: !expanded }, kids.length
+      ? kids.map((child) => this.renderLearningNode(child, noteCounts))
+      : h('li', { class: 'muted' }, 'Noch keine Fächer.'));
+    const notes = noteCounts.get(entry.id) || 0;
+    const open = h('button', { class: 'row grow learning-entry', 'aria-expanded': subject ? null : String(expanded),
       onClick: () => {
-        if (topic) { this.go('folder:' + entry.id); return; }
+        if (subject) { this.go('folder:' + entry.id); return; }
         const show = nested.hidden;
         if (show) this.expandedLearning.add(entry.id); else this.expandedLearning.delete(entry.id);
         open.setAttribute('aria-expanded', String(show));
         nested.hidden = !show;
       },
-    }, topic ? h('span', { class: 'fdot', style: { background: entry.color } })
-      : h('span', { class: 'learning-chevron', html: icons.nRight, 'aria-hidden': 'true' }), entry.name);
+    }, subject ? h('span', { class: 'fdot', style: { background: entry.color } })
+      : h('span', { class: 'learning-chevron', html: icons.nRight, 'aria-hidden': 'true' }),
+    h('span', {}, entry.name, subject ? h('small', { class: 'learning-count muted' },
+      notes + (notes === 1 ? ' Notiz' : ' Notizen') + ' · ' + kids.length
+      + (kids.length === 1 ? ' Lernmaterial' : ' Lernmaterialien')) : null));
     return h('li', {},
-      h('div', { class: 'set-card row', 'data-folder': topic ? entry.id : null },
+      h('div', { class: 'set-card row', 'data-folder': subject ? entry.id : null },
         open, h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + entry.name,
           html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, entry) })),
       nested);
@@ -332,6 +346,10 @@ export class Library {
     const list = this.visibleNotes();
     const stacks = this.showStacks() ? this.folders : [];
     for (const f of stacks) G.append(this.stackCard(f));
+    if (!list.length && this.learning.paths.has(this.currentFolderId())) {
+      G.append(h('p', { class: 'muted', lang: 'de' }, this.query ? 'Keine passenden Notizen.' : 'Noch keine Notizen vorhanden.'));
+      return;
+    }
     if (!list.length && !stacks.length) {
       G.append(h('div', { class: 'empty' },
         h('div', { class: 'empty-art', html: this.view === 'trash' ? icons.trash : icons.pen }),
@@ -531,7 +549,9 @@ export class Library {
       h('div', { class: 'card-meta' },
         h('div', { class: 'card-text' },
           h('div', { class: 'card-title' }, n.starred ? h('span', { class: 'star', html: icons.starOn }) : null, n.locked ? h('span', { class: 'star', html: icons.lock }) : null, n.title),
-          h('div', { class: 'card-sub' }, trashed ? `Deleted ${timeAgo(n.trashed)}` : fmtDay(n.updated))),
+          h('div', { class: 'card-sub' }, trashed ? `Deleted ${timeAgo(n.trashed)}` : fmtDay(n.updated)),
+          n.formerTopic ? h('div', { class: 'former-topic muted', lang: 'de', title: n.formerTopic.name },
+            'Bisheriges Thema: ' + n.formerTopic.name) : null),
         folder ? h('span', { class: 'fchip', style: '--fc:' + folder.color }, folder.name) : null,
         h('button', { class: 'icon-btn sm card-more', title: 'Note options', 'aria-label': 'Note options', html: icons.more, onClick: (e) => { e.stopPropagation(); trashed ? this.trashMenu(e.currentTarget, n) : this.noteMenu(e.currentTarget, n); } })));
     // hold: select (then tap more notes, or drag them onto a folder) — like Google Keep
@@ -765,8 +785,8 @@ export class Library {
       child ? { label: LEARNING_LABELS[child] + ' anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
       { label: kind === 'material' ? 'Bearbeiten' : 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
       { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {
-        const scope = kind === 'topic' ? 'Lernmaterialien in diesem Unterrichtsthema werden ebenfalls gelöscht. '
-          : child ? 'Untergeordnete Einträge werden ebenfalls gelöscht. ' : '';
+        const scope = kind === 'subject' ? 'Lernmaterialien in diesem Fach werden ebenfalls gelöscht. '
+          : kind === 'year' ? 'Fächer und ihre Lernmaterialien werden ebenfalls gelöscht. ' : '';
         const message = kind === 'material' ? null : scope + 'Notizen bleiben unter „Unfiled“ erhalten.';
         if (!(await confirmDialog(`„${entry.name}“ löschen?`, message,
           { ok: 'Löschen', cancel: 'Abbrechen' }))) return;

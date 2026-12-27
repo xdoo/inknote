@@ -267,8 +267,8 @@ export async function exportBackup() {
 }
 
 export async function buildBackup() {
-  const metas = await db.all('notes');
   const subjects = await db.allSubjects();
+  const metas = await db.all('notes');
   const notes = [];
   const ids = new Set();
   for (const m of metas) {
@@ -305,6 +305,7 @@ export async function importFile(file) {
       await db.put('notes', { ...meta, bodyRev: meta.bodyRev || meta.updated, syncedUpdated: undefined });
       n++;
     }
+    await db.allSubjects();
     localChanged();
     return n;
   }

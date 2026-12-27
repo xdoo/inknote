@@ -72,13 +72,18 @@ npm run dev
 ```
 Open http://localhost:8801.
 
-### Lernmaterialien lokal prüfen
+### Lernbereiche und Lernmaterialien lokal prüfen
 
-Nach dem lokalen Start unter **Lernbereiche** ein Schuljahr, ein Fach und ein
-Unterrichtsthema anlegen. Im Thema unter **Lernmaterialien** über
-**Lernmaterial anlegen** einen Titel und eine Kategorie speichern. Das Menü
-eines Materials bietet **Bearbeiten** und **Löschen**. Zugeordnete Notizen
-erscheinen im Abschnitt **Notizen**.
+Nach dem lokalen Start unter **Lernbereiche** ein Schuljahr und darin ein
+Fach anlegen. Im Fach über **Notiz anlegen** eine Notiz erstellen und unter
+**Lernmaterialien** über **Lernmaterial anlegen** einen Titel und eine
+Kategorie speichern. Das Menü eines Materials bietet **Bearbeiten** und
+**Löschen**. Zurück im Baum zeigt das Fach die Anzahl seiner aktiven Notizen
+und Lernmaterialien.
+
+Wer bereits einem Unterrichtsthema zugeordnete Einträge hat, findet sie nach
+dem Update im zugehörigen Fach mit dem Hinweis **Bisheriges Thema**. Auch
+ältere Sicherungen werden beim Import entsprechend übernommen.
 
 Nach dem Neuladen muss das Material mit seinem aktuellen Titel und seiner
 Kategorie sichtbar sein. Für den Synchronisierungstest mit demselben lokalen

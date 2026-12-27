@@ -1,5 +1,5 @@
-// Learning nodes share the folder store and sync format. Only topics hold notes.
-export const LEARNING_CHILD = { year: 'subject', subject: 'topic', topic: 'material' };
+// Learning nodes share the folder store and sync format. Subjects hold notes and materials.
+export const LEARNING_CHILD = { year: 'subject', subject: 'material' };
 export const MATERIAL_CATEGORIES = ['Schulbuch', 'Hefteintrag', 'Übungsaufgabe', 'Schulaufgabe', 'Stegreifaufgabe', 'Sonstiges'];
 
 export function learningTree(entries) {
@@ -18,9 +18,7 @@ export function learningTree(entries) {
 
   const paths = new Map();
   for (const year of children(null)) {
-    for (const subject of children(year)) {
-      for (const topic of children(subject)) paths.set(topic.id, [year.name, subject.name]);
-    }
+    for (const subject of children(year)) paths.set(subject.id, [year.name]);
   }
   return { children, paths };
 }

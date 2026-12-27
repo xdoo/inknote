@@ -76,11 +76,11 @@ export const db = {
     const entries = await this.all('subjects');
     const legacy = entries.filter(({ learningArea }) => typeof learningArea?.schoolYear === 'string'
       && typeof learningArea.subject === 'string' && !learningArea.kind);
-    if (!legacy.length) return entries;
+    if (!legacy.length && !entries.some((entry) => entry.learningArea?.kind === 'topic')) return entries;
     const parentIds = new Map(await Promise.all(legacy.map(async ({ id, learningArea }) =>
       [id, await legacyLearningParents(learningArea)])));
 
-    return changeSubjects((current, store) => {
+    return changeSubjects((current, store, tx) => {
       const byId = new Map(current.map((entry) => [entry.id, entry]));
       const add = (entry) => {
         if (byId.has(entry.id)) return;
@@ -102,8 +102,43 @@ export const db = {
         byId.set(topic.id, migrated);
         store.put(migrated);
       }
+      // Keep old topic IDs as redirects for backups and late sync changes from
+      // earlier clients. They are no longer part of the learning-area tree.
+      const subjects = [...byId.values()];
+      if (!subjects.some((entry) => entry.learningArea?.kind === 'topic')) return subjects;
+      const target = (id) => {
+        const topic = byId.get(id);
+        if (topic?.learningArea?.kind !== 'topic') return;
+        const subjectId = topic.learningArea.parentId;
+        if (byId.get(subjectId)?.learningArea?.kind === 'subject') {
+          return { subjectId, formerTopic: { id: topic.id, name: topic.name } };
+        }
+      };
+      for (const entry of byId.values()) {
+        if (entry.learningArea?.kind !== 'material') continue;
+        const assignment = target(entry.learningArea.parentId);
+        if (!assignment) continue;
+        const migrated = {
+          ...entry, updated: Math.max(Date.now(), (entry.updated || 0) + 1),
+          learningArea: { ...entry.learningArea, parentId: assignment.subjectId, formerTopic: assignment.formerTopic },
+        };
+        byId.set(entry.id, migrated);
+        store.put(migrated);
+      }
+      const notes = tx.objectStore('notes');
+      const request = notes.getAll();
+      request.onsuccess = () => {
+        for (const note of request.result) {
+          const assignment = target(note.subjectId);
+          if (!assignment) continue;
+          notes.put({
+            ...note, ...assignment, bodyRev: note.bodyRev || note.updated,
+            updated: Math.max(Date.now(), (note.updated || 0) + 1),
+          });
+        }
+      };
       return [...byId.values()];
-    });
+    }, ['notes']);
   },
   async saveLearningNode(entry, edit = false) {
     return changeSubjects((entries, store) => {

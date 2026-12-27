@@ -31,9 +31,6 @@ async function makeHierarchy() {
       await add(subjectId, 'subject', year, subject);
       const entry = await db.get('subjects', subjectId);
       assert.deepEqual(learningTree(await db.allSubjects()).children(entry), []);
-      for (const topic of ['Grundlagen', 'Übungen']) {
-        await add(subjectId + ':' + topic, 'topic', subjectId, topic);
-      }
     }
   }
   return years;
@@ -48,43 +45,32 @@ async function assertHierarchy(years) {
     assert.deepEqual(subjects.map((entry) => entry.name), ['Biologie', 'Mathematik']);
     for (const subject of subjects) {
       assert.equal(subject.learningArea.parentId, year.id);
-      const topics = tree.children(subject);
-      assert.deepEqual(topics.map((entry) => entry.name), ['Grundlagen', 'Übungen']);
-      for (const topic of topics) {
-        assert.equal(topic.learningArea.parentId, subject.id);
-        assert.deepEqual(tree.paths.get(topic.id), [year.name, subject.name]);
-      }
+      assert.deepEqual(tree.children(subject), []);
+      assert.deepEqual(tree.paths.get(subject.id), [year.name]);
     }
   }
 }
 
-test('manages multiple years, subjects and topics independently', async () => {
+test('manages years and subjects independently without creating topic nodes', async () => {
   const years = await makeHierarchy();
   await assertHierarchy(years);
   const [first, second] = years;
   const math = first + ':Mathematik';
   const biology = first + ':Biologie';
-  const topic = math + ':Grundlagen';
 
   await saveLearningNode({ id: first, name: ' Jahr 1 ' }, true);
   await saveLearningNode({ id: math, name: 'Algebra' }, true);
-  await saveLearningNode({ id: topic, name: 'Lineare Gleichungen' }, true);
   const tree = learningTree(await db.allSubjects());
-  assert.deepEqual(tree.paths.get(topic), ['Jahr 1', 'Algebra']);
-  assert.deepEqual(tree.paths.get(biology + ':Grundlagen'), ['Jahr 1', 'Biologie']);
-  assert.deepEqual(tree.paths.get(second + ':Mathematik:Grundlagen'), [second, 'Mathematik']);
-  assert.equal((await db.get('subjects', topic)).name, 'Lineare Gleichungen');
-  assert.equal((await db.get('subjects', math + ':Übungen')).name, 'Übungen');
+  assert.deepEqual(tree.paths.get(math), ['Jahr 1']);
+  assert.deepEqual(tree.paths.get(second + ':Mathematik'), [second]);
+  assert.equal((await db.get('subjects', math)).name, 'Algebra');
+  await assert.rejects(add('invalid', 'topic', math));
 
-  await assert.rejects(add('invalid', 'topic', first));
-  await deleteSubject({ id: topic });
-  assert.equal(await db.get('subjects', topic), undefined);
-  assert.ok(await db.get('subjects', math + ':Übungen'));
   await deleteSubject({ id: math });
-  assert.equal(await db.get('subjects', math + ':Übungen'), undefined);
+  assert.equal(await db.get('subjects', math), undefined);
   assert.ok(await db.get('subjects', biology));
   await deleteSubject({ id: first });
-  assert.equal(await db.get('subjects', biology + ':Grundlagen'), undefined);
+  assert.equal(await db.get('subjects', biology), undefined);
   await assertHierarchy([second]);
   await assert.rejects(add('late-child', 'subject', first));
   await assert.rejects(saveLearningNode({ id: first, name: 'Gelöscht' }, true));
@@ -93,11 +79,11 @@ test('manages multiple years, subjects and topics independently', async () => {
 test('cascade deletion preserves active and trashed notes and existing folders', async () => {
   const [first, second] = await makeHierarchy();
   await saveSubject({ id: 'folder', name: 'Existing folder' });
-  const topic = first + ':Biologie:Grundlagen';
-  const otherTopic = second + ':Biologie:Grundlagen';
-  const firstNote = await createNote({ title: 'First', subjectId: topic, kind: 'quick' });
-  const secondNote = await createNote({ title: 'Second', subjectId: topic, kind: 'quick' });
-  const otherNote = await createNote({ subjectId: otherTopic, kind: 'quick' });
+  const subject = first + ':Biologie';
+  const otherSubject = second + ':Biologie';
+  const firstNote = await createNote({ title: 'First', subjectId: subject, kind: 'quick' });
+  const secondNote = await createNote({ title: 'Second', subjectId: subject, kind: 'quick' });
+  const otherNote = await createNote({ subjectId: otherSubject, kind: 'quick' });
   const folderNote = await createNote({ subjectId: 'folder', kind: 'quick' });
   await trashNote(secondNote);
   const notes = [firstNote, secondNote, otherNote, folderNote];
@@ -108,9 +94,9 @@ test('cascade deletion preserves active and trashed notes and existing folders',
   assert.equal((await db.get('notes', firstNote.id)).subjectId, null);
   assert.equal((await db.get('notes', secondNote.id)).subjectId, null);
   assert.equal((await db.get('notes', secondNote.id)).trashed, secondNote.trashed);
-  assert.equal((await db.get('notes', otherNote.id)).subjectId, otherTopic);
+  assert.equal((await db.get('notes', otherNote.id)).subjectId, otherSubject);
   assert.equal((await db.get('notes', folderNote.id)).subjectId, 'folder');
-  assert.equal((await db.all('tombstones')).length, 7);
+  assert.equal((await db.all('tombstones')).length, 3);
   await assertHierarchy([second]);
 });
 
@@ -118,20 +104,20 @@ function saveMaterial(id, parentId, category, name = id, edit = false) {
   return saveLearningNode({ id, name, learningArea: { kind: 'material', parentId, category } }, edit);
 }
 
-test('manages materials only within their topic and includes them in backups', async () => {
+test('manages materials only within their subject and includes them in backups', async () => {
   await add('year', 'year', null);
   await add('subject', 'subject', 'year');
-  const topic = await add('topic', 'topic', 'subject');
-  const other = await add('other', 'topic', 'subject');
-  await assert.rejects(saveMaterial('invalid', 'subject', 'Schulbuch'), /übergeordnete/);
-  await assert.rejects(saveMaterial('invalid', topic.id, 'Unbekannt'), /Kategorie/);
-  await assert.rejects(saveMaterial('invalid', topic.id, 'Schulbuch', '  '), /Name/);
-  await saveMaterial('book', topic.id, 'Schulbuch', '  Kapitel 3  ');
+  const subject = await db.get('subjects', 'subject');
+  const other = await add('other', 'subject', 'year');
+  await assert.rejects(saveMaterial('invalid', 'year', 'Schulbuch'), /übergeordnete/);
+  await assert.rejects(saveMaterial('invalid', subject.id, 'Unbekannt'), /Kategorie/);
+  await assert.rejects(saveMaterial('invalid', subject.id, 'Schulbuch', '  '), /Name/);
+  await saveMaterial('book', subject.id, 'Schulbuch', '  Kapitel 3  ');
   await saveMaterial('exercise', other.id, 'Übungsaufgabe');
   const edited = await saveMaterial('book', other.id, 'Hefteintrag', 'Zusammenfassung', true);
-  assert.equal(edited.learningArea.parentId, topic.id);
+  assert.equal(edited.learningArea.parentId, subject.id);
   let tree = learningTree(await db.allSubjects());
-  assert.deepEqual(tree.children(topic), [edited]);
+  assert.deepEqual(tree.children(subject), [edited]);
   assert.equal(tree.paths.has(edited.id), false);
   assert.deepEqual(await db.all('notes'), []);
 
@@ -139,22 +125,22 @@ test('manages materials only within their topic and includes them in backups', a
   await reset();
   await importFile(backup);
   tree = learningTree(await db.allSubjects());
-  assert.equal(tree.children(topic)[0].name, 'Zusammenfassung');
-  assert.equal(tree.children(topic)[0].learningArea.category, 'Hefteintrag');
+  assert.equal(tree.children(subject)[0].name, 'Zusammenfassung');
+  assert.equal(tree.children(subject)[0].learningArea.category, 'Hefteintrag');
 
   await deleteSubject(edited);
-  assert.deepEqual(learningTree(await db.allSubjects()).children(topic), []);
-  await assert.rejects(saveMaterial(edited.id, topic.id, 'Schulbuch', 'Gelöscht', true));
+  assert.deepEqual(learningTree(await db.allSubjects()).children(subject), []);
+  await assert.rejects(saveMaterial(edited.id, subject.id, 'Schulbuch', 'Gelöscht', true));
   assert.equal((await db.get('tombstones', 'subject:book')).itemId, 'book');
-  await deleteSubject({ id: 'subject' });
+  await deleteSubject(other);
   assert.equal(await db.get('subjects', 'exercise'), undefined);
   assert.equal((await db.get('tombstones', 'subject:exercise')).itemId, 'exercise');
 });
 
 test('backs up and restores the complete hierarchy, including empty nodes', async () => {
   const years = await makeHierarchy();
-  const topic = years[0] + ':Biologie:Grundlagen';
-  const note = await createNote({ subjectId: topic, kind: 'quick' });
+  const subject = years[0] + ':Biologie';
+  const note = await createNote({ subjectId: subject, kind: 'quick' });
   await add('empty-year', 'year', null);
   await add('empty-subject', 'subject', years[0]);
   const backup = await buildBackup();
@@ -165,44 +151,88 @@ test('backs up and restores the complete hierarchy, including empty nodes', asyn
 
   await reset();
   await importFile(backup);
-  assert.equal((await db.get('notes', note.id)).subjectId, topic);
+  assert.equal((await db.get('notes', note.id)).subjectId, subject);
   assert.ok(await db.get('bodies', note.id));
   const entries = await db.allSubjects();
   const tree = learningTree(entries);
   assert.deepEqual(tree.children(await db.get('subjects', 'empty-year')), []);
   assert.deepEqual(tree.children(await db.get('subjects', 'empty-subject')), []);
-  assert.equal(entries.length, 16);
+  assert.equal(entries.length, 8);
   await deleteSubject({ id: 'empty-year' });
   await deleteSubject({ id: 'empty-subject' });
   await assertHierarchy(years);
 });
 
-test('converts the previous flat format without changing topic IDs or note assignments', async () => {
+test('converts the flat format and preserves the original topic information', async () => {
   const legacy = { schoolYear: '2026/27', subject: 'Mathematik' };
   const migratedIds = async () => {
     const tree = learningTree(await db.allSubjects());
     const [year] = tree.children(null);
     const [subject] = tree.children(year);
-    return [year.id, subject.id, ...tree.children(subject).map((entry) => entry.id)];
+    assert.deepEqual(tree.children(subject), []);
+    return [year.id, subject.id];
   };
   await saveSubject({ id: 'a', name: 'Zahlen', learningArea: legacy });
   await saveSubject({ id: 'b', name: 'Formen', learningArea: legacy });
   const note = await createNote({ subjectId: 'b', kind: 'quick' });
   const ids = await migratedIds();
-  assert.deepEqual(ids.slice(2), ['a', 'b']);
+  const migrated = await db.get('notes', note.id);
+  assert.equal(migrated.subjectId, ids[1]);
+  assert.deepEqual(migrated.formerTopic, { id: 'b', name: 'Formen' });
+  assert.equal(migrated.bodyRev, note.bodyRev);
   assert.deepEqual(await migratedIds(), ids);
-  assert.equal((await db.get('notes', note.id)).subjectId, 'b');
+  assert.deepEqual(await db.get('notes', note.id), migrated);
   await reset();
   await saveSubject({ id: 'b', name: 'Formen', learningArea: legacy });
-  assert.deepEqual(await migratedIds(), [...ids.slice(0, 2), 'b']);
+  assert.deepEqual(await migratedIds(), ids);
 });
 
-test('sync sends and restores all three levels and propagates branch deletions', async (t) => {
+test('migrates a three-level backup with multiple topics into the same subject', async () => {
   const years = await makeHierarchy();
-  const topic = years[0] + ':Biologie:Grundlagen';
+  const subject = years[0] + ':Mathematik';
+  const otherSubject = years[1] + ':Mathematik';
+  await saveSubject({ id: 'fractions', name: 'Brüche', learningArea: { kind: 'topic', parentId: subject } });
+  await saveSubject({ id: 'geometry', name: 'Geometrie', learningArea: { kind: 'topic', parentId: subject } });
+  await saveSubject({ id: 'book', name: 'Kapitel 3', learningArea: { kind: 'material', parentId: 'geometry', category: 'Schulbuch' } });
+  const notes = [
+    await createNote({ subjectId: 'fractions', kind: 'quick' }),
+    await createNote({ subjectId: 'geometry', kind: 'quick' }),
+    await createNote({ subjectId: otherSubject, kind: 'quick' }),
+  ];
+  await trashNote(notes[1]);
+  const bodies = await db.all('bodies');
+  const backup = new Blob([JSON.stringify({
+    format: 'inknote-backup', version: 1, subjects: await db.all('subjects'),
+    notes: (await db.all('notes')).map((meta) => ({ meta, body: bodies.find((body) => body.id === meta.id) })),
+  })]);
+  await reset();
+  await importFile(backup);
+  const [active, trashed, unaffected] = await Promise.all(notes.map((note) => db.get('notes', note.id)));
+  assert.equal(active.subjectId, subject);
+  assert.deepEqual(active.formerTopic, { id: 'fractions', name: 'Brüche' });
+  assert.equal(trashed.subjectId, subject);
+  assert.equal(trashed.trashed, notes[1].trashed);
+  assert.deepEqual(trashed.formerTopic, { id: 'geometry', name: 'Geometrie' });
+  assert.equal(unaffected.subjectId, otherSubject);
+  assert.deepEqual(await db.all('bodies'), bodies);
+  const entries = await db.allSubjects();
+  const tree = learningTree(entries);
+  assert.deepEqual(tree.children(await db.get('subjects', subject)).map((item) => item.id), ['book']);
+  assert.deepEqual((await db.get('subjects', 'book')).learningArea, {
+    kind: 'material', parentId: subject, category: 'Schulbuch', formerTopic: { id: 'geometry', name: 'Geometrie' },
+  });
+  await deleteSubject({ id: subject });
+  assert.deepEqual((await db.get('notes', active.id)).formerTopic, active.formerTopic);
+});
+
+test('sync migrates previous topic assignments and propagates branch deletions', async (t) => {
+  const years = await makeHierarchy();
+  const subject = years[0] + ':Biologie';
+  const topic = subject + ':Grundlagen';
+  await saveSubject({ id: topic, name: 'Grundlagen', learningArea: { kind: 'topic', parentId: subject } });
   const note = await createNote({ subjectId: topic, kind: 'quick' });
-  await saveMaterial('book', topic, 'Schulbuch', 'Kapitel 3');
-  await saveMaterial('exercise', topic, 'Übungsaufgabe');
+  await saveSubject({ id: 'book', name: 'Kapitel 3', learningArea: { kind: 'material', parentId: topic, category: 'Schulbuch' } });
+  await saveMaterial('exercise', subject, 'Übungsaufgabe');
   const remote = new Map();
   const blobs = new Map();
   let seq = 0;
@@ -247,7 +277,7 @@ test('sync sends and restores all three levels and propagates branch deletions',
   const syncA = await import('../public/js/sync.js?device=a');
   await syncA.syncNow();
   assert.equal(syncA.getStatus().state, 'synced');
-  assert.equal(remote.size, 17);
+  assert.equal(remote.size, 10);
   assert.equal(remote.get('subject:book').data.learningArea.category, 'Schulbuch');
   assert.deepEqual(remote.get('subject:' + topic).data.learningArea, { kind: 'topic', parentId: years[0] + ':Biologie' });
 
@@ -256,11 +286,30 @@ test('sync sends and restores all three levels and propagates branch deletions',
   const syncB = await import('../public/js/sync.js?device=b');
   await syncB.syncNow();
   assert.equal(syncB.getStatus().state, 'synced');
-  await assertHierarchy(years);
-  assert.equal((await db.get('notes', note.id)).subjectId, topic);
-
+  assert.deepEqual(remote.get('note:' + note.id).data.formerTopic, { id: topic, name: 'Grundlagen' });
+  assert.equal((await db.get('notes', note.id)).subjectId, subject);
   assert.equal((await db.get('subjects', 'book')).name, 'Kapitel 3');
-  await saveMaterial('book', topic, 'Hefteintrag', 'Zusammenfassung', true);
+  assert.equal((await db.get('subjects', 'book')).learningArea.parentId, subject);
+
+  const book = remote.get('subject:book');
+  const remoteNote = remote.get('note:' + note.id);
+  remote.set('subject:book', {
+    ...book, updated: book.updated + 1, seq: ++seq,
+    data: { ...book.data, name: 'Späte Änderung', learningArea: { kind: 'material', parentId: topic, category: 'Schulbuch' } },
+  });
+  const { formerTopic, ...oldMeta } = remoteNote.data;
+  remote.set('note:' + note.id, {
+    ...remoteNote, updated: remoteNote.updated + 1, seq: ++seq,
+    data: { ...oldMeta, title: 'Späte Notizänderung', subjectId: topic },
+  });
+  await syncB.syncNow();
+  assert.equal(remote.get('subject:book').data.learningArea.parentId, subject);
+  assert.equal(remote.get('subject:book').data.name, 'Späte Änderung');
+  assert.equal(remote.get('note:' + note.id).data.subjectId, subject);
+  assert.equal(remote.get('note:' + note.id).data.title, 'Späte Notizänderung');
+  assert.deepEqual(remote.get('note:' + note.id).data.formerTopic, formerTopic);
+
+  await saveMaterial('book', subject, 'Hefteintrag', 'Zusammenfassung', true);
   await deleteSubject({ id: 'exercise' });
   await syncB.syncNow();
   assert.equal(remote.get('subject:book').data.name, 'Zusammenfassung');

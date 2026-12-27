@@ -890,13 +890,15 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 
 .learning-tree { list-style: none; margin: 12px 0; padding: 0; }
 .learning-tree .learning-tree { margin-left: 16px; padding-left: 10px; border-left: 1px solid var(--line); }
-.learning-topic { min-width: 0; min-height: 36px; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
+.learning-entry { min-width: 0; min-height: 36px; text-align: left; font-weight: 600; overflow-wrap: anywhere; }
 .learning-chevron { display: flex; flex: none; }
 .learning-chevron svg { width: 18px; height: 18px; }
-.learning-topic[aria-expanded="true"] .learning-chevron { transform: rotate(90deg); }
+.learning-entry[aria-expanded="true"] .learning-chevron { transform: rotate(90deg); }
 .learning-path { margin: 4px 0; overflow-wrap: anywhere; }
 
-.topic-section-title { margin: 0 0 12px; font-size: 19px; }
-.topic-materials { margin-bottom: 24px; }
-.topic-materials .topic-section-title { margin-bottom: 0; }
+.learning-count { display: block; font-size: 13px; font-weight: 400; }
+.subject-section-header { margin-bottom: 12px; }
+.subject-section-title { margin: 0; font-size: 19px; }
+.subject-materials { margin-bottom: 24px; }
+.former-topic { font-size: 12px; overflow-wrap: anywhere; }
 .material-label { min-width: 0; overflow-wrap: anywhere; }
