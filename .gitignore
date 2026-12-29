@@ -3,3 +3,9 @@ node_modules/
 .DS_Store
 Thumbs.db
 .claude/
+
+.baseline/
+.dev.vars*
+.env*
+!.dev.vars.example
+!.env.example
