@@ -9,7 +9,7 @@
 
 import { tagKey, tagIdForName } from './tags.js';
 import { uid } from './util.js';
-import { LEARNING_CHILD, MATERIAL_CATEGORIES, legacyLearningParents } from './learning.js';
+import { LEARNING_CHILD, MATERIAL_CATEGORIES, legacyLearningParents, materialImageIds } from './learning.js';
 
 const DB_NAME = 'inknote';
 const VERSION = 3;
@@ -233,7 +233,7 @@ export const db = {
       return [...byId.values()];
     }, ['notes']);
   },
-  async saveLearningNode(entry, edit = false) {
+  async saveLearningNode(entry, edit = false, images) {
     const selection = await prepareTags(entry.tagSelection);
     return recordTransaction('subjects', (store, tx, read) => read(store.getAll(), (entries) => {
       const byId = new Map(entries.map((item) => [item.id, item]));
@@ -255,6 +255,14 @@ export const db = {
         const category = entry.learningArea?.category;
         if (!MATERIAL_CATEGORIES.includes(category)) throw new Error('Die Kategorie ist ungültig.');
         node.category = category;
+        if (images) {
+          if (edit && JSON.stringify(materialImageIds(current)) !== JSON.stringify(images.previousIds)) {
+            throw new Error('Die Bilder wurden zwischenzeitlich geändert. Öffne das Lernmaterial erneut.');
+          }
+          node.imageIds = images.ids;
+          const assets = tx.objectStore('assets');
+          for (const [id, blob] of images.blobs) assets.put(assetRecord(id, blob));
+        }
       }
       const saved = {
         ...(current || entry), name, learningArea: node, updated: Math.max(Date.now(), (current?.updated || 0) + 1),
@@ -267,7 +275,7 @@ export const db = {
       };
       return node.kind === 'material' && selection
         ? resolveTags(selection, tx, read, save) : save();
-    }), ['tags']);
+    }), ['tags', 'assets']);
   },
   async putNoteMeta(meta) {
     return recordTransaction('notes', (notes, tx, read) => read(notes.get(meta.id), (current) => {
@@ -320,9 +328,13 @@ export const db = {
       }
     });
   },
-  async restoreSubjects(entries) {
+  async restoreSubjects(entries, assets = []) {
     return recordTransaction('subjects', (subjects, tx, read) => {
       const tombstones = tx.objectStore('tombstones');
+      const assetStore = tx.objectStore('assets');
+      for (const [id, blob] of assets) {
+        read(assetStore.getKey(id), (key) => { if (!key) assetStore.put(assetRecord(id, blob)); });
+      }
       for (const entry of entries) {
         read(subjects.get(entry.id), (current) => {
           if (current) return;
@@ -334,7 +346,7 @@ export const db = {
           });
         });
       }
-    }, ['tombstones']);
+    }, ['tombstones', 'assets']);
   },
   async applyRecordChange(change) {
     if (change.kind === 'tag') {
@@ -429,8 +441,12 @@ const urlCache = new Map();
 let remoteFetch = null;
 export function setRemoteAssetFetcher(fn) { remoteFetch = fn; }
 
+function assetRecord(id, blob) {
+  return { id, blob, type: blob.type, size: blob.size };
+}
+
 export async function putAsset(id, blob) {
-  await db.put('assets', { id, blob, type: blob.type, size: blob.size });
+  await db.put('assets', assetRecord(id, blob));
   return id;
 }
 
@@ -463,10 +479,20 @@ export function noteAssetIds(body) {
   return ids;
 }
 
-// Remove assets no longer referenced by any note (fonts are kept).
-export async function collectGarbage() {
-  const bodies = await db.all('bodies');
-  const used = new Set();
-  for (const b of bodies) noteAssetIds(b).forEach((i) => used.add(i));
-  for (const id of await db.keys('assets')) if (!used.has(id) && !String(id).startsWith('font_')) await db.del('assets', id);
+// Keep the reference scan and deletion in the same transaction as material saves.
+export async function collectGarbage({ materialsOnly = false } = {}) {
+  return recordTransaction('assets', (assets, tx, read) => {
+    read(tx.objectStore('bodies').getAll(), (bodies) => {
+      read(tx.objectStore('subjects').getAll(), (subjects) => {
+        const used = new Set(subjects.flatMap(materialImageIds));
+        for (const body of bodies) noteAssetIds(body).forEach((id) => used.add(id));
+        read(assets.getAllKeys(), (keys) => {
+          for (const id of keys) {
+            if (materialsOnly && !String(id).startsWith('material_')) continue;
+            if (!used.has(id) && !String(id).startsWith('font_')) assets.delete(id);
+          }
+        });
+      });
+    });
+  }, ['bodies', 'subjects']);
 }

@@ -95,7 +95,9 @@ export function sheet(content, { className = '', onClose } = {}) {
   const box = h('div', { class: 'sheet ' + className, role: 'dialog' }, content);
   const wrap = h('div', { class: 'dialog-wrap sheet-wrap' }, box);
   const close = () => { wrap.remove(); document.removeEventListener('keydown', esc); onClose && onClose(); };
-  const esc = (e) => { if (e.key === 'Escape') close(); };
+  const esc = (e) => {
+    if (e.key === 'Escape' && wrap === Array.from(document.querySelectorAll('.dialog-wrap')).at(-1)) close();
+  };
   wrap.addEventListener('pointerdown', (e) => { if (e.target === wrap) close(); });
   document.addEventListener('keydown', esc);
   document.body.append(wrap);

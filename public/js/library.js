@@ -11,7 +11,8 @@ import {
   importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, saveLearningNode, deleteSubject, newPage, defaultTitle, localChanged,
 } from './notes.js';
 import { dialog, menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
-import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES } from './learning.js';
+import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES, materialImageIds } from './learning.js';
+import { materialImageEditor, showMaterialImages } from './material-images.js';
 import { SIZES } from './templates.js';
 import { templateGallery, templateCard } from './gallery.js';
 import { saveToDrive, backupToDrive, restoreFromDrive, driveInfo } from './drive.js';
@@ -253,13 +254,17 @@ export class Library {
     const materials = this.learning.children(subject);
     return h('section', { class: 'subject-materials', 'aria-labelledby': 'subject-materials', lang: 'de' },
       this.subjectSectionHeader('subject-materials', 'Lernmaterialien', 'Lernmaterial anlegen', () => this.editLearningNode(subject)),
-      materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) =>
-        h('li', { class: 'set-card row' },
+      materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) => {
+        const count = materialImageIds(material).length;
+        return h('li', { class: 'set-card row wrap' },
           h('div', { class: 'grow material-label' },
             h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category),
             this.entryTags(material)),
+          count ? h('button', { class: 'btn', onClick: (event) => showMaterialImages(material, event.currentTarget) },
+            count + (count === 1 ? ' Bild ansehen' : ' Bilder ansehen')) : null,
           h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + material.name,
-            html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }))))
+            html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }));
+      }))
         : h('p', { class: 'muted' }, 'Noch keine Lernmaterialien vorhanden.'));
   }
 
@@ -794,7 +799,7 @@ export class Library {
     const fields = material ? await this.materialDialog(title, existing, actions)
       : { name: await promptDialog(title, existing?.name || '', actions) };
     if (!fields?.name) return;
-    const { name, category, tagSelection } = fields;
+    const { name, category, tagSelection, images } = fields;
     try {
       const entry = existing ? { id: existing.id, name } : {
         id: uid(), name, order: Date.now(), learningArea: { kind, parentId: parent?.id ?? null },
@@ -804,7 +809,7 @@ export class Library {
         entry.tagSelection = tagSelection;
       }
       else if (!existing) entry.color = FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length];
-      await saveLearningNode(entry, !!existing);
+      await saveLearningNode(entry, !!existing, images);
       if (parent && !material) this.expandedLearning.add(parent.id);
       await this.refresh();
     } catch (error) {
@@ -813,6 +818,7 @@ export class Library {
   }
 
   materialDialog(title, existing, { ok, cancel }) {
+    const images = materialImageEditor(existing);
     return dialog((box, done) => {
       box.setAttribute('aria-label', title);
       box.lang = 'de';
@@ -823,14 +829,15 @@ export class Library {
       box.append(h('h3', {}, title), h('form', {
         onSubmit: (e) => {
           e.preventDefault();
-          done({ name: name.value.trim(), category: category.value, tagSelection: picker.selection() });
+          if (images.importing) return;
+          done({ name: name.value.trim(), category: category.value, tagSelection: picker.selection(), images: images.changes() });
         },
         onKeydown: (e) => { if (e.key === 'Escape') done(null); },
-      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category), picker.el,
+      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category), picker.el, images.el,
       h('div', { class: 'dialog-actions' },
         h('button', { class: 'btn', type: 'button', onClick: () => done(null) }, cancel),
         h('button', { class: 'btn primary', type: 'submit' }, ok))));
-    });
+    }).finally(() => images.close());
   }
 
   learningMenu(anchor, entry) {

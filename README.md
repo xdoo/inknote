@@ -142,6 +142,24 @@ im anderen Profil nach der Synchronisierung kontrollieren.
 Wiederherstellung aus Sicherungen und die Synchronisierung mit einer
 simulierten API.
 
+### Bildimport für Lernmaterialien testen
+
+Öffne nach dem lokalen Start unter **Lernbereiche** ein Fach. Lege ein
+Lernmaterial an und wähle über **Bilder hinzufügen** mehrere vorhandene
+Bilddateien aus. Tippe auf eine Vorschau und verwende **Vergrößern** und
+**Einpassen**. Speichere das Material und öffne die Galerie über **Bilder
+ansehen**. Unter **Bearbeiten** lassen sich weitere Bilder hinzufügen, Bilder
+mit den Schaltflächen ↑ und ↓ in der Liste verschieben und einzeln entfernen.
+
+Lade die Seite neu und prüfe die gespeicherte Reihenfolge. Melde dich zum
+Sync-Test mit demselben lokalen Konto in einem zweiten Browserprofil an.
+Prüfe für den Backup-Test die Bilder nach Export und Wiederherstellung in
+einem leeren Profil. Führe für die automatisierten Tests `npm test` aus.
+
+Die importierten Bilder werden wie Bilder für Notizseiten als JPEG mit
+höchstens 2.000 Pixeln an der längsten Seite gespeichert. Welche Bildformate
+sich öffnen lassen, hängt vom Browser ab.
+
 ### Tags lokal prüfen
 
 Nach dem lokalen Start unter <http://localhost:8801> im Menü einer Notiz

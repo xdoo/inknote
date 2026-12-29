@@ -906,3 +906,20 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 .tag-chip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 2px 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel-2); font-size: 12px; overflow-wrap: anywhere; }
 .tag-chip button { min-width: 24px; min-height: 24px; font-size: 18px; }
 .material-label { min-width: 0; overflow-wrap: anywhere; }
+
+.material-image-editor { margin: 12px 0 0; min-width: 0; border: 1px solid var(--line); border-radius: 10px; }
+.material-image-editor legend { font-weight: 600; }
+.material-image-editor p:empty, .material-image-list:empty { display: none; }
+.material-image-list { display: grid; gap: 8px; padding: 0; margin: 0 0 12px; }
+.material-image-thumb { display: grid; justify-items: center; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 8px; overflow-wrap: anywhere; }
+.material-image-thumb img { display: block; width: 100%; height: 100px; object-fit: contain; }
+.material-image-thumb img[hidden], .material-image-thumb img:not([src]) { display: none; }
+.material-image-list .material-image-thumb { width: 84px; }
+.material-image-list .material-image-thumb img { height: 64px; }
+.material-image-list .btn { min-width: 44px; min-height: 44px; padding: 0 10px; }
+.material-image-gallery, .material-image-preview { min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.material-image-toolbar { padding: 12px; overflow-wrap: anywhere; }
+.material-image-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 12px; padding: 12px; overflow: auto; }
+.material-image-viewport { flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
+.material-image-viewport img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.material-image-viewport.enlarged img { width: 200%; height: 200%; object-position: top left; }
