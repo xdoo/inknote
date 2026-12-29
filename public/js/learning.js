@@ -32,3 +32,8 @@ export async function legacyLearningParents({ schoolYear, subject }) {
   };
   return Promise.all([idFor([schoolYear]), idFor([schoolYear, subject])]);
 }
+
+export function materialImageIds(entry) {
+  const node = entry?.learningArea;
+  return node?.kind === 'material' && Array.isArray(node.imageIds) ? node.imageIds : [];
+}

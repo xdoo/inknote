@@ -4,6 +4,7 @@
 // the two versions are merged item by item instead of one replacing the
 // other. Assets (images, PDF pages, audio) are uploaded once and downloaded
 // on demand.
+import { materialImageIds } from './learning.js';
 import { db, putAsset, noteAssetIds, setRemoteAssetFetcher } from './db.js';
 import { bodyIds, mergeBodies } from './notes.js';
 import { fontSyncState, fontsDirty, markFontsSynced, applyRemoteFonts } from './fonts.js';
@@ -160,6 +161,18 @@ const serverMeta = (m) => {
   return rest;
 };
 
+async function uploadAssets(ids, { required = false } = {}) {
+  const keys = [...new Set(ids)].map((id) => 'a_' + id);
+  for (let i = 0; i < keys.length; i += 500) {
+    const { missing } = await apiJSON('/blobs/missing', { method: 'POST', body: { keys: keys.slice(i, i + 500) } });
+    for (const key of missing) {
+      const asset = await db.get('assets', key.slice(2));
+      if (!asset && required) throw new Error('Ein Lernmaterialbild fehlt auf diesem Gerät.');
+      if (asset) await api('/blob/' + key, { method: 'PUT', body: asset.blob, raw: true, headers: { 'content-type': 'application/octet-stream' } });
+    }
+  }
+}
+
 async function push() {
   const items = [];
   const subjects = await db.allSubjects();
@@ -172,15 +185,7 @@ async function push() {
       const body = await db.get('bodies', n.id);
       if (body) pushedBodies.set(n.id, body);
       if (!body) continue;
-      // upload any assets the server doesn't have yet
-      const keys = [...noteAssetIds(body)].map((id) => 'a_' + id);
-      if (keys.length) {
-        const { missing } = await apiJSON('/blobs/missing', { method: 'POST', body: { keys } });
-        for (const k of missing) {
-          const a = await db.get('assets', k.slice(2));
-          if (a) await api('/blob/' + k, { method: 'PUT', body: a.blob, raw: true, headers: { 'content-type': 'application/octet-stream' } });
-        }
-      }
+      await uploadAssets(noteAssetIds(body));
       const { missing } = await apiJSON('/blobs/missing', { method: 'POST', body: { keys: [bodyKey] } });
       if (missing.length) await api('/blob/' + bodyKey, { method: 'PUT', body: await gzip(JSON.stringify(body)), raw: true, headers: { 'content-type': 'application/octet-stream' } });
     }
@@ -189,7 +194,9 @@ async function push() {
     items.push({ kind: 'note', id: n.id, updated: n.updated, deleted: 0, data: serverMeta(n), body_key: bodyKey, base: n.syncedUpdated, _n: n });
   }
   for (const s of subjects) {
-    if ((s.updated || 1) !== s.syncedUpdated) items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order, learningArea: s.learningArea, tagIds: s.tagIds }, _s: s });
+    if ((s.updated || 1) === s.syncedUpdated) continue;
+    await uploadAssets(materialImageIds(s), { required: true });
+    items.push({ kind: 'subject', id: s.id, updated: s.updated || 1, deleted: 0, data: { name: s.name, color: s.color, order: s.order, learningArea: s.learningArea, tagIds: s.tagIds }, _s: s });
   }
   for (const tag of await db.all('tags')) {
     if (tag.updated !== tag.syncedUpdated) {
@@ -199,14 +206,7 @@ async function push() {
   // my fonts (Google fonts list + uploaded font files) follow the account
   if (fontsDirty()) {
     const fs = fontSyncState();
-    const keys = fs.custom.map((c) => 'a_' + c.asset);
-    if (keys.length) {
-      const { missing } = await apiJSON('/blobs/missing', { method: 'POST', body: { keys } });
-      for (const k of missing) {
-        const a = await db.get('assets', k.slice(2));
-        if (a) await api('/blob/' + k, { method: 'PUT', body: a.blob, raw: true, headers: { 'content-type': 'application/octet-stream' } });
-      }
-    }
+    await uploadAssets(fs.custom.map((c) => c.asset));
     items.push({ kind: 'prefs', id: 'fonts', updated: fs.updated, deleted: 0, data: { installed: fs.installed, custom: fs.custom }, _f: fs.updated });
   }
   const tombs = await db.all('tombstones');
@@ -326,6 +326,9 @@ async function prefetchAssets() {
     const have = new Set(await db.keys('assets'));
     const need = new Set();
     for (const b of await db.all('bodies')) for (const id of noteAssetIds(b)) if (!have.has(id)) need.add(id);
+    for (const subject of await db.all('subjects')) {
+      for (const id of materialImageIds(subject)) if (!have.has(id)) need.add(id);
+    }
     for (const c of fontSyncState().custom) if (!have.has(c.asset)) need.add(c.asset);
     for (const id of need) {
       if (!navigator.onLine || !acct) break;
@@ -338,7 +341,8 @@ async function prefetchAssets() {
 async function fetchAsset(id) {
   if (!acct || !navigator.onLine) return null;
   const res = await api('/blob/a_' + id);
-  return res.blob();
+  const blob = await res.blob();
+  return id.startsWith('material_') ? blob.slice(0, blob.size, 'image/jpeg') : blob;
 }
 
 // ---- wiring ------------------------------------------------------------------

@@ -12,6 +12,7 @@ import {
 } from './notes.js';
 import { dialog, menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
 import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES } from './learning.js';
+import { attachMaterialGallery } from './material-images.js';
 import { SIZES } from './templates.js';
 import { templateGallery, templateCard } from './gallery.js';
 import { saveToDrive, backupToDrive, restoreFromDrive, driveInfo } from './drive.js';
@@ -253,13 +254,20 @@ export class Library {
     const materials = this.learning.children(subject);
     return h('section', { class: 'subject-materials', 'aria-labelledby': 'subject-materials', lang: 'de' },
       this.subjectSectionHeader('subject-materials', 'Lernmaterialien', 'Lernmaterial anlegen', () => this.editLearningNode(subject)),
-      materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) =>
-        h('li', { class: 'set-card row' },
+      materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) => {
+        const card = h('li', { class: 'set-card material-card', 'aria-label': material.name });
+        const options = h('button', { class: 'icon-btn', 'aria-label': 'Optionen für ' + material.name,
+          html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material, gallery.actions()) });
+        card.append(h('div', { class: 'row' },
           h('div', { class: 'grow material-label' },
             h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category),
-            this.entryTags(material)),
-          h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + material.name,
-            html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }))))
+            this.entryTags(material)), options));
+        const gallery = attachMaterialGallery(card, material, {
+          options,
+          refresh: () => { if (this.currentFolderId() === subject.id) return this.refresh(); },
+        });
+        return card;
+      }))
         : h('p', { class: 'muted' }, 'Noch keine Lernmaterialien vorhanden.'));
   }
 
@@ -833,9 +841,10 @@ export class Library {
     });
   }
 
-  learningMenu(anchor, entry) {
+  learningMenu(anchor, entry, actions = []) {
     const kind = entry.learningArea.kind;
     menu(anchor, [
+      ...actions,
       kind === 'year' ? { label: 'Fach anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
       { label: kind === 'material' ? 'Bearbeiten' : 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
       { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {

@@ -1,7 +1,8 @@
 // Note model: create, save, trash, duplicate, import/export, backup.
 import { db, putAsset, getAssetBlob, collectGarbage, noteAssetIds } from './db.js';
-import { uid, blobToDataURL, dataURLToBlob, saveFile, safeName } from './util.js';
+import { uid, blobToDataURL, dataURLToBlob, saveFile, safeName, loadImage } from './util.js';
 import { SIZES, plannerById, plannerPaperColor } from './templates.js';
+import { materialImageIds } from './learning.js';
 import { settings } from './settings.js';
 import { renderPageCanvas } from './render.js';
 import { buildPDF, importPDF } from './pdf.js';
@@ -140,6 +141,7 @@ export async function purgeTrash() {
 export async function deleteSubject(s) {
   await db.removeSubject(s.id);
   localChanged();
+  collectGarbage({ materialsOnly: true }).catch(() => {});
 }
 
 export async function saveSubject(s) {
@@ -151,6 +153,13 @@ export async function saveSubject(s) {
 export async function saveLearningNode(entry, edit) {
   const saved = await db.saveLearningNode(entry, edit);
   localChanged();
+  return saved;
+}
+
+export async function saveMaterialImages(id, images) {
+  const saved = await db.saveMaterialImages(id, images);
+  localChanged();
+  if (images.previousIds.some((id) => !images.ids.includes(id))) collectGarbage({ materialsOnly: true }).catch(() => {});
   return saved;
 }
 
@@ -197,20 +206,38 @@ export async function pdfToPages(file, onProgress) {
   return pages;
 }
 
-// Images as pages (photos of a whiteboard, scans…)
-export async function imagesToPages(files, { scan = false } = {}) {
-  const pages = [];
-  for (const f of files) {
-    const bmp = await createImageBitmap(f).catch(() => null);
-    if (!bmp) continue;
-    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
-    const c = document.createElement('canvas');
-    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+// Shared preparation for imported pages and learning material images.
+export async function preparePageImage(file, { scan = false } = {}) {
+  const bmp = await createImageBitmap(file).catch(() => null);
+  const url = bmp ? null : URL.createObjectURL(file);
+  const c = document.createElement('canvas');
+  try {
+    const img = bmp || await loadImage(url);
+    const width = bmp ? img.width : img.naturalWidth;
+    const height = bmp ? img.height : img.naturalHeight;
+    const k = Math.min(1, 2000 / Math.max(width, height));
+    c.width = Math.max(1, Math.round(width * k));
+    c.height = Math.max(1, Math.round(height * k));
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
     if (scan) enhanceScan(c);
-    const blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.88));
-    const w = 816, h = Math.round(816 * bmp.height / bmp.width);
-    pages.push(newPage({ w, h, template: 'blank', color: '#ffffff', bg: await putAsset(uid(), blob) }));
+    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.88));
+    if (!blob) throw new Error('Could not encode image');
+    return { blob, width, height };
+  } finally {
+    bmp?.close();
+    if (url) URL.revokeObjectURL(url);
+    c.width = c.height = 0;
+  }
+}
+
+// Images as pages (photos of a whiteboard, scans…)
+export async function imagesToPages(files, options) {
+  const pages = [];
+  for (const file of files) {
+    const image = await preparePageImage(file, options).catch(() => null);
+    if (!image) continue;
+    const w = 816, h = Math.round(816 * image.height / image.width);
+    pages.push(newPage({ w, h, template: 'blank', color: '#ffffff', bg: await putAsset(uid(), image.blob) }));
   }
   return pages;
 }
@@ -240,11 +267,12 @@ function enhanceScan(c) {
 
 // ---- note files & backup ---------------------------------------------------
 
-async function packAssets(ids) {
+async function packAssets(ids, required = new Set()) {
   const out = {};
   for (const id of ids) {
     const b = await getAssetBlob(id);
     if (b) out[id] = await blobToDataURL(b);
+    else if (required.has(id)) throw new Error('Ein Lernmaterialbild ist noch nicht verfügbar. Synchronisiere die App und versuche es erneut.');
   }
   return out;
 }
@@ -272,14 +300,15 @@ export async function buildBackup() {
   const subjects = await db.allSubjects();
   const metas = await db.all('notes');
   const notes = [];
-  const ids = new Set();
+  const materialIds = new Set(subjects.flatMap(materialImageIds));
+  const ids = new Set(materialIds);
   for (const m of metas) {
     const body = await db.get('bodies', m.id);
     if (!body) continue;
     noteAssetIds(body).forEach((i) => ids.add(i));
     notes.push({ meta: m, body });
   }
-  const data = { format: 'inknote-backup', version: 1, created: Date.now(), subjects, notes, tags: await db.all('tags'), assets: await packAssets(ids) };
+  const data = { format: 'inknote-backup', version: 1, created: Date.now(), subjects, notes, tags: await db.all('tags'), assets: await packAssets(ids, materialIds) };
   return new Blob([JSON.stringify(data)], { type: 'application/json' });
 }
 
@@ -299,9 +328,18 @@ export async function importFile(file) {
     return 1;
   }
   if (fmt === 'inknote-backup') {
-    await unpackAssets(data.assets);
+    const subjects = data.subjects || [];
+    const images = [];
+    const otherAssets = { ...data.assets };
+    for (const id of new Set(subjects.flatMap(materialImageIds))) {
+      if (Object.hasOwn(otherAssets, id)) {
+        images.push([id, await dataURLToBlob(otherAssets[id])]);
+        delete otherAssets[id];
+      }
+    }
+    await unpackAssets(otherAssets);
     await db.restoreTags(data.tags || []);
-    await db.restoreSubjects(data.subjects || []);
+    await db.restoreSubjects(subjects, images);
     let n = 0;
     for (const { meta, body } of data.notes) {
       const existing = await db.get('notes', meta.id);

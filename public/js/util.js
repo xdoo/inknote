@@ -89,6 +89,7 @@ export function pickFile(accept, multiple = false) {
       resolve([...input.files]);
       input.remove();
     });
+    input.addEventListener('cancel', () => { resolve([]); input.remove(); }, { once: true });
     input.click();
   });
 }

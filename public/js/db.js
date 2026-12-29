@@ -9,7 +9,7 @@
 
 import { tagKey, tagIdForName } from './tags.js';
 import { uid } from './util.js';
-import { LEARNING_CHILD, MATERIAL_CATEGORIES, legacyLearningParents } from './learning.js';
+import { LEARNING_CHILD, MATERIAL_CATEGORIES, legacyLearningParents, materialImageIds } from './learning.js';
 
 const DB_NAME = 'inknote';
 const VERSION = 3;
@@ -269,6 +269,24 @@ export const db = {
         ? resolveTags(selection, tx, read, save) : save();
     }), ['tags']);
   },
+  async saveMaterialImages(id, { ids, previousIds, blobs }) {
+    return recordTransaction('subjects', (subjects, tx, read) => read(subjects.get(id), (current) => {
+      if (current?.learningArea?.kind !== 'material') throw new Error('Das Lernmaterial ist nicht mehr verfügbar.');
+      const currentIds = materialImageIds(current);
+      if (currentIds.length !== previousIds.length || currentIds.some((id, index) => id !== previousIds[index])) {
+        throw new Error('Die Bilder wurden zwischenzeitlich geändert. Versuche es erneut.');
+      }
+      const assets = tx.objectStore('assets');
+      for (const [assetId, blob] of blobs) assets.put(assetRecord(assetId, blob));
+      const saved = {
+        ...current,
+        learningArea: { ...current.learningArea, imageIds: ids },
+        updated: Math.max(Date.now(), (current.updated || 0) + 1),
+      };
+      subjects.put(saved);
+      return saved;
+    }), ['assets']);
+  },
   async putNoteMeta(meta) {
     return recordTransaction('notes', (notes, tx, read) => read(notes.get(meta.id), (current) => {
       if (current) {
@@ -320,9 +338,13 @@ export const db = {
       }
     });
   },
-  async restoreSubjects(entries) {
+  async restoreSubjects(entries, assets = []) {
     return recordTransaction('subjects', (subjects, tx, read) => {
       const tombstones = tx.objectStore('tombstones');
+      const assetStore = tx.objectStore('assets');
+      for (const [id, blob] of assets) {
+        read(assetStore.getKey(id), (key) => { if (!key) assetStore.put(assetRecord(id, blob)); });
+      }
       for (const entry of entries) {
         read(subjects.get(entry.id), (current) => {
           if (current) return;
@@ -334,7 +356,7 @@ export const db = {
           });
         });
       }
-    }, ['tombstones']);
+    }, ['tombstones', 'assets']);
   },
   async applyRecordChange(change) {
     if (change.kind === 'tag') {
@@ -429,8 +451,12 @@ const urlCache = new Map();
 let remoteFetch = null;
 export function setRemoteAssetFetcher(fn) { remoteFetch = fn; }
 
+function assetRecord(id, blob) {
+  return { id, blob, type: blob.type, size: blob.size };
+}
+
 export async function putAsset(id, blob) {
-  await db.put('assets', { id, blob, type: blob.type, size: blob.size });
+  await db.put('assets', assetRecord(id, blob));
   return id;
 }
 
@@ -463,10 +489,20 @@ export function noteAssetIds(body) {
   return ids;
 }
 
-// Remove assets no longer referenced by any note (fonts are kept).
-export async function collectGarbage() {
-  const bodies = await db.all('bodies');
-  const used = new Set();
-  for (const b of bodies) noteAssetIds(b).forEach((i) => used.add(i));
-  for (const id of await db.keys('assets')) if (!used.has(id) && !String(id).startsWith('font_')) await db.del('assets', id);
+// Keep the reference scan and deletion in the same transaction as material saves.
+export async function collectGarbage({ materialsOnly = false } = {}) {
+  return recordTransaction('assets', (assets, tx, read) => {
+    read(tx.objectStore('bodies').getAll(), (bodies) => {
+      read(tx.objectStore('subjects').getAll(), (subjects) => {
+        const used = new Set(subjects.flatMap(materialImageIds));
+        for (const body of bodies) noteAssetIds(body).forEach((id) => used.add(id));
+        read(assets.getAllKeys(), (keys) => {
+          for (const id of keys) {
+            if (materialsOnly && !String(id).startsWith('material_')) continue;
+            if (!used.has(id) && !String(id).startsWith('font_')) assets.delete(id);
+          }
+        });
+      });
+    });
+  }, ['bodies', 'subjects']);
 }
