@@ -146,15 +146,18 @@ simulierten API.
 
 Öffne nach dem lokalen Start unter **Lernbereiche** ein Fach und lege ein
 Lernmaterial an. Ziehe mehrere Bilddateien in den Materialcontainer oder
-wähle **Bilder hinzufügen**. Bei einer gefüllten Galerie liegt die Aktion
+wähle **Bilder und PDFs hinzufügen**. Bei einer gefüllten Galerie liegt die Aktion
 im Menü des Lernmaterials. Öffne ein Thumbnail und prüfe die Navigation mit
 den Pfeilen, den Pfeiltasten oder per Wischgeste sowie **Vergrößern** und
 **Einpassen**.
 
 Ziehe ein Bild am Griff auf ein anderes Thumbnail, um es zu verschieben. Mit
 fokussiertem Griff funktioniert das auch über die linke und rechte
-Pfeiltaste. Öffne im Materialmenü **Bilder auswählen**, um einzelne oder
-alle Bilder gemeinsam zu löschen. Änderungen werden sofort gespeichert.
+Pfeiltaste. Beim Ziehen mit Maus oder Finger erscheint am Ende der Galerie
+ein Papierkorb. Beim Ablegen auf dem hervorgehobenen Papierkorb wird das
+Bild oder die PDF-Seite gelöscht. Beim Abbruch verschwindet der Papierkorb.
+Öffne im Materialmenü **Bilder auswählen**, um einzelne oder alle Bilder
+gemeinsam zu löschen. Änderungen werden sofort gespeichert.
 
 Lade die Seite neu und prüfe die gespeicherte Reihenfolge. Melde dich zum
 Sync-Test mit demselben lokalen Konto in einem zweiten Browserprofil an.
@@ -164,6 +167,22 @@ einem leeren Profil. Führe für die automatisierten Tests `npm test` aus.
 Die importierten Bilder werden wie Bilder für Notizseiten als JPEG mit
 höchstens 2.000 Pixeln an der längsten Seite gespeichert. Welche Bildformate
 sich öffnen lassen, hängt vom Browser ab.
+
+### PDF-Import für Lernmaterialien testen
+
+Öffne unter **Lernbereiche** ein Fach mit einem bestehenden Lernmaterial.
+Wähle **Bilder und PDFs hinzufügen** oder ziehe eine PDF-Datei in den
+Materialcontainer. Entferne im Dialog die Häkchen bei den Seiten, die du
+auslassen möchtest, und wähle **Importieren**. Prüfe, dass nur die
+bestätigten Seiten in ihrer ursprünglichen Reihenfolge in der Galerie
+erscheinen. **Abbrechen** verwirft die Auswahl für die aktuelle PDF-Datei.
+
+PDF-Seiten werden als JPEG-Bilder mit höchstens 2.000 Pixeln an der längsten
+Seite gespeichert. Sie lassen sich zusammen mit anderen Bildern öffnen,
+vergrößern, verschieben und löschen. Prüfe die gemischte Galerie nach dem
+Neuladen, der Synchronisierung und einer Backup-Wiederherstellung wie beim
+Bildimport. Auf dem iPad kannst du PDFs über die Dateiauswahl auswählen.
+Passwortgeschützte PDFs werden derzeit nicht unterstützt.
 
 ### Tags lokal prüfen
 

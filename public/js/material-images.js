@@ -2,6 +2,7 @@ import { assetURL } from './db.js';
 import { icons } from './icons.js';
 import { materialImageIds } from './learning.js';
 import { preparePageImage, saveMaterialImages } from './notes.js';
+import { withPDF } from './pdf.js';
 import { sheet } from './ui.js';
 import { h, pickFile, toast, uid } from './util.js';
 
@@ -89,6 +90,77 @@ function imagePreview(material, ids, index, trigger) {
   show();
 }
 
+async function selectPDFPages(filename, { pageCount, renderPage }, card, trigger) {
+  const title = 'PDF-Seiten auswählen';
+  const count = h('span', { class: 'muted', role: 'status' });
+  const toggle = h('button', { class: 'btn', type: 'button', onClick: () => {
+    const select = entries.some(({ checkbox }) => !checkbox.checked);
+    for (const { checkbox } of entries) checkbox.checked = select;
+    updateSelection();
+  } });
+  const cancel = h('button', { class: 'btn', type: 'button', onClick: () => picker.close() }, 'Abbrechen');
+  const confirm = h('button', { class: 'btn primary', type: 'button', onClick: () => {
+    selected = entries.filter(({ checkbox }) => checkbox.checked).map(({ number }) => number);
+    picker.close();
+  } }, 'Importieren');
+  const entries = Array.from({ length: pageCount }, (_, i) => {
+    const number = i + 1;
+    const checkbox = h('input', { type: 'checkbox', checked: true, onChange: updateSelection });
+    const image = h('img', { alt: '', loading: 'lazy' });
+    const tile = h('label', { class: 'material-pdf-page' }, image,
+      h('span', { class: 'row' }, checkbox, 'Seite ' + number));
+    return { number, checkbox, image, tile };
+  });
+
+  function updateSelection() {
+    const total = entries.filter(({ checkbox }) => checkbox.checked).length;
+    count.textContent = total + ' von ' + pageCount + ' ausgewählt';
+    toggle.textContent = total === pageCount ? 'Auswahl aufheben' : 'Alle auswählen';
+    confirm.disabled = total === 0;
+  }
+  updateSelection();
+
+  let finish;
+  const selection = new Promise((resolve) => { finish = resolve; });
+  let selected = [];
+  let closed = false;
+  const library = card.closest('.library');
+  if (library) library.inert = true;
+  const picker = sheet(h('div', { class: 'material-pdf-picker', lang: 'de' },
+    h('header', {}, h('h2', {}, title), h('p', { class: 'muted' }, filename)),
+    h('div', { class: 'material-pdf-pages' }, entries.map(({ tile }) => tile)),
+    h('footer', { class: 'row wrap' }, count, toggle, cancel, confirm)),
+  { onClose: () => {
+    closed = true;
+    if (library) library.inert = false;
+    trigger.focus();
+    finish(selected);
+  } });
+  picker.el.setAttribute('aria-label', title);
+  picker.el.setAttribute('aria-modal', 'true');
+  cancel.focus();
+
+  const urls = [];
+  async function renderPreviews() {
+    for (const { number, image } of entries) {
+      if (closed) break;
+      const { blob } = await renderPage(number, 240);
+      if (closed) break;
+      const url = URL.createObjectURL(blob);
+      urls.push(url);
+      image.src = url;
+    }
+  }
+
+  try {
+    const [pages] = await Promise.all([selection, renderPreviews()]);
+    return pages;
+  } finally {
+    if (!closed) picker.close();
+    for (const url of urls) URL.revokeObjectURL(url);
+  }
+}
+
 export function attachMaterialGallery(card, material, { options, refresh }) {
   let ids = materialImageIds(material);
   const picked = new Set();
@@ -98,7 +170,7 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   const controls = h('div', { class: 'row wrap material-image-controls' });
   const confirmation = h('div', { class: 'row wrap material-image-controls', hidden: true });
   const status = h('p', { class: 'muted material-image-status', role: 'status' });
-  const add = h('button', { class: 'btn material-image-add', type: 'button', onClick: chooseFiles }, 'Bilder hinzufügen');
+  const add = h('button', { class: 'btn material-image-add', type: 'button', onClick: chooseFiles }, 'Bilder und PDFs hinzufügen');
   card.append(controls, confirmation, grid, add, status);
 
   function renderSelection() {
@@ -165,13 +237,17 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
         renderSelection();
       } }, h('span', { class: 'pick-mark', html: icons.check, 'aria-hidden': 'true' }), thumb);
       const cell = h('div', { class: 'card material-image-card', 'data-image-id': id, 'data-index': index }, open);
-      if (ids.length > 1) {
-        const grip = h('button', { class: 'icon-btn material-image-grip', type: 'button',
-          'aria-label': label + ' verschieben', title: 'Ziehen oder mit Pfeiltasten verschieben', html: icons.move,
-        });
-        cell.append(grip);
-        bindReorder(grip, cell, grid, (target) => reorder(index, target), () => busy || selecting);
-      }
+      const grip = h('button', { class: 'icon-btn material-image-grip', type: 'button',
+        'aria-label': label + (ids.length > 1 ? ' verschieben' : ' zum Löschen ziehen'),
+        title: ids.length > 1 ? 'Ziehen zum Verschieben oder Löschen. Mit Pfeiltasten verschieben.' : 'Zum Löschen ziehen.',
+        html: icons.move,
+      });
+      cell.append(grip);
+      bindImageDrag(grip, cell, grid, {
+        reorder: (target) => reorder(index, target),
+        remove: () => deleteImages(new Set([id])),
+        unavailable: () => busy || selecting,
+      });
       assetURL(id).then((source) => {
         if (!source) throw new Error();
         thumb.replaceChildren(h('img', { src: source, alt: '', loading: 'lazy', draggable: 'false' }));
@@ -209,21 +285,39 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   }
 
   function chooseFiles() {
-    return change(async () => importFiles(await pickFile('image/*', true)));
+    return change(async () => importFiles(await pickFile('image/*,application/pdf,.pdf', true)));
+  }
+
+  async function importPDFFile(file) {
+    status.textContent = 'PDF wird geöffnet …';
+    return withPDF(file, async (pdf) => {
+      const pages = await selectPDFPages(file.name, pdf, card, options);
+      const blobs = [];
+      for (const [index, page] of pages.entries()) {
+        status.textContent = 'PDF-Seiten werden importiert … (' + (index + 1) + ' von ' + pages.length + ')';
+        const { blob } = await pdf.renderPage(page, 2000);
+        blobs.push(['material_' + uid(), blob]);
+      }
+      return blobs;
+    });
   }
 
   async function importFiles(files) {
     if (!files.length) return;
-    status.textContent = 'Bilder werden importiert …';
     const blobs = [];
-    let failed = 0;
+    const failed = [];
     try {
       for (const file of files) {
         try {
-          if (file.type && !file.type.startsWith('image/')) throw new Error();
-          const { blob } = await preparePageImage(file);
-          blobs.push(['material_' + uid(), blob]);
-        } catch { failed++; }
+          if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+            for (const entry of await importPDFFile(file)) blobs.push(entry);
+          } else {
+            status.textContent = 'Bilder werden importiert …';
+            if (file.type && !file.type.startsWith('image/')) throw new Error();
+            const { blob } = await preparePageImage(file);
+            blobs.push(['material_' + uid(), blob]);
+          }
+        } catch { failed.push(file.name); }
       }
       if (blobs.length) {
         await save([...ids, ...blobs.map(([id]) => id)], blobs);
@@ -231,14 +325,17 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
         if (document.activeElement === document.body) options.focus();
       }
     } finally {
-      status.textContent = failed === 1 ? 'Ein Bild konnte nicht geöffnet werden.'
-        : failed ? failed + ' Dateien konnten nicht als Bild geöffnet werden.' : '';
+      status.textContent = failed.length ? 'Import fehlgeschlagen: ' + failed.join(', ') : '';
     }
   }
 
   function deleteSelection() {
+    return deleteImages(picked);
+  }
+
+  function deleteImages(removed) {
     return change(async () => {
-      await save(ids.filter((id) => !picked.has(id)));
+      await save(ids.filter((id) => !removed.has(id)));
       exitSelection();
       render();
       options.focus();
@@ -288,7 +385,7 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
 
   render();
   return { actions: () => busy ? [] : [
-    { label: 'Bilder hinzufügen', icon: 'upload', onClick: chooseFiles },
+    { label: 'Bilder und PDFs hinzufügen', icon: 'upload', onClick: chooseFiles },
     ids.length && !selecting ? { label: 'Bilder auswählen', icon: 'check2', onClick: () => {
       selecting = true;
       renderSelection();
@@ -298,7 +395,7 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   ] };
 }
 
-function bindReorder(grip, cell, grid, reorder, unavailable) {
+function bindImageDrag(grip, cell, grid, { reorder, remove, unavailable }) {
   let drag;
   const index = Number(cell.dataset.index);
   grip.addEventListener('keydown', (event) => {
@@ -312,15 +409,16 @@ function bindReorder(grip, cell, grid, reorder, unavailable) {
     grip.setPointerCapture(event.pointerId);
   });
   function updateTarget() {
-    const target = document.elementFromPoint(drag.x, drag.y)?.closest('.material-image-card');
+    const target = document.elementFromPoint(drag.x, drag.y)?.closest('.material-image-card, .material-image-trash');
     const next = target?.parentElement === grid && target !== cell ? target : null;
     if (next === drag.target) return;
     drag.target?.classList.remove('drop-before', 'drop-after');
     drag.target = next;
-    if (next) next.classList.add(Number(next.dataset.index) < index ? 'drop-before' : 'drop-after');
+    drag.trash.classList.toggle('drop-active', next === drag.trash);
+    if (next && next !== drag.trash) next.classList.add(Number(next.dataset.index) < index ? 'drop-before' : 'drop-after');
   }
   function scroll() {
-    if (!grid.isConnected) { finish(); return; }
+    if (!cell.isConnected || unavailable()) { finish(); return; }
     const scroller = drag.scroller;
     const edge = scroller?.getBoundingClientRect();
     if (edge && drag.y >= edge.top - 20 && drag.y <= edge.bottom + 20) {
@@ -335,7 +433,11 @@ function bindReorder(grip, cell, grid, reorder, unavailable) {
     if (!drag.ghost) {
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
       drag.ghost = h('div', { class: 'drag-ghost', 'aria-hidden': 'true' }, 'Bild ' + (index + 1));
+      drag.trash = h('div', { class: 'card material-image-trash', 'aria-hidden': 'true' },
+        h('div', { class: 'thumb' }, h('span', { html: icons.trash }), 'Löschen'));
+      grid.append(drag.trash);
       document.body.append(drag.ghost);
+      document.addEventListener('keydown', onEscape);
       cell.classList.add('reordering');
       drag.frame = requestAnimationFrame(scroll);
     }
@@ -348,15 +450,30 @@ function bindReorder(grip, cell, grid, reorder, unavailable) {
     if (!drag) return;
     cancelAnimationFrame(drag.frame);
     drag.ghost?.remove();
+    drag.trash?.remove();
     drag.target?.classList.remove('drop-before', 'drop-after');
     cell.classList.remove('reordering');
+    document.removeEventListener('keydown', onEscape);
+    const pointerId = drag.id;
     drag = null;
+    if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+  }
+  function onEscape(event) {
+    if (event.key === 'Escape') finish();
   }
   grip.addEventListener('pointerup', (event) => {
     if (drag?.id !== event.pointerId) return;
+    if (drag.ghost) {
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      updateTarget();
+    }
     const target = drag.target;
+    const onTrash = target && target === drag.trash;
     finish();
-    if (target) reorder(Number(target.dataset.index));
+    if (unavailable()) return;
+    if (onTrash) remove();
+    else if (target) reorder(Number(target.dataset.index));
   });
   grip.addEventListener('lostpointercapture', finish);
   grip.addEventListener('pointercancel', finish);
