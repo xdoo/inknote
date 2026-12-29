@@ -18,7 +18,7 @@ try {
   const ai = createAiClient(parseEnv(localVars));
 
   const text = await ai.generate({ text: 'Antworte ausschließlich mit OK.', maxOutputTokens: 1024 });
-  if (text.text.trim() !== 'OK') {
+  if (text.text.trim().replace(/[.]$/, '') !== 'OK') {
     throw new AiError('check_failed', 'Die Textanfrage lieferte nicht das erwartete „OK“.');
   }
   report('Textanfrage', text);

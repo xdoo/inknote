@@ -57,7 +57,7 @@ test('mehrere Bilder bleiben in Reihenfolge, JSON-Schema und strukturierte Antwo
   const schema = { type: 'object', properties: { count: { type: 'integer' } }, required: ['count'] };
   const ai = createAiClient(env, {
     fetch: async (url, { body }) => {
-      assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+      assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent');
       assert.deepEqual(JSON.parse(body), {
         contents: [{ role: 'user', parts: [{ text: 'Zähle die Bilder' }, ...images.map(inlineData => ({ inlineData }))] }],
         generationConfig: { responseMimeType: 'application/json', responseJsonSchema: schema },
@@ -66,7 +66,7 @@ test('mehrere Bilder bleiben in Reihenfolge, JSON-Schema und strukturierte Antwo
     },
   });
   assert.deepEqual(await ai.generate({ text: 'Zähle die Bilder', images, schema }), {
-    text: '{"count":2}', data: { count: 2 }, model: 'gemini-3.8-flash', usage: null,
+    text: '{"count":2}', data: { count: 2 }, model: 'gemini-3.1-flash-lite', usage: null,
   });
 });
 

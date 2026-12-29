@@ -25,12 +25,14 @@ Lege die Datei `.dev.vars` neben `wrangler.toml` im Projektordner an und
 
 ```dotenv
 GEMINI_API_KEY=dein-api-schluessel
-GEMINI_MODEL=gemini-3.8-flash
+GEMINI_MODEL=gemini-3.1-flash-lite
 AI_TIMEOUT_MS=30000
 ```
 
 `GEMINI_MODEL` und `AI_TIMEOUT_MS` sind optional. Gezeigt sind ihre
-Standardwerte. Die Modell-ID steht ohne das Präfix `models/` in der Datei.
+Standardwerte. Das Standardmodell `gemini-3.1-flash-lite` wurde im tatsächlichen
+Verbindungstest erfolgreich geprüft. Die Modell-ID steht ohne das Präfix
+`models/` in der Datei.
 Wähle ein Modell mit Unterstützung für Bilder und strukturierte Antworten.
 Der Timeout gilt pro Anfrage einschließlich des Lesens der Antwort. Starte
 einen bereits laufenden Wrangler nach Änderungen an `.dev.vars` neu.
@@ -115,7 +117,8 @@ PLAYWRIGHT_HTML_OUTPUT_DIR=playwright-report/gemini-retry npm run test:e2e -- \
   --project=chromium --grep BACK-01 --repeat-each=3 --output=test-results/gemini-retry
 ```
 
-Der Verbindungstest wurde mit simuliertem Fetch für beide Anfragen ausgeführt.
-Die Abnahme gegen die tatsächliche Gemini API steht aus, da im
-Prüfarbeitsverzeichnis kein Gemini-Schlüssel konfiguriert war. GitHub Actions
-wurde für die lokale Abnahme nicht ausgeführt.
+Der tatsächliche Verbindungstest mit `gemini-3.1-flash-lite`, konfiguriert über
+`GEMINI_MODEL` in `.dev.vars`, war erfolgreich. Aufrufe mit
+`gemini-3.8-flash` schlugen fehl. Zusätzlich wurde der Verbindungstest mit
+simuliertem Fetch für beide Anfragen ausgeführt. GitHub Actions wurde für die
+lokale Abnahme nicht ausgeführt.

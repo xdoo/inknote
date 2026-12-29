@@ -1,6 +1,6 @@
 import { AiError } from './error.mjs';
 
-const DEFAULT_MODEL = 'gemini-3.8-flash';
+const DEFAULT_MODEL = 'gemini-3.1-flash-lite';
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/heic', 'image/heif']);
 const TOKEN_FIELDS = {
   inputTokens: 'promptTokenCount',
