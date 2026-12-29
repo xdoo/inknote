@@ -8,7 +8,7 @@ globalThis.document = {};
 globalThis.window = new EventTarget();
 
 const {
-  buildBackup, createNote, deleteSubject, importFile, saveLearningNode, saveNote, saveSubject, trashNote,
+  buildBackup, createNote, deleteSubject, importFile, saveLearningNode, saveMaterialImages, saveNote, saveSubject, trashNote,
 } = await import('../public/js/notes.js');
 
 const stores = ['subjects', 'notes', 'bodies', 'tombstones', 'bases', 'assets', 'tags'];
@@ -269,9 +269,10 @@ test('sync migrates previous topic assignments and propagates branch deletions',
   const note = await createNote({ subjectId: topic, kind: 'quick' });
   await saveSubject({ id: 'book', name: 'Kapitel 3', learningArea: { kind: 'material', parentId: topic, category: 'Schulbuch' } });
   const imageId = 'material_exercise';
-  await saveLearningNode({
-    id: 'exercise', name: 'Übung', learningArea: { kind: 'material', parentId: subject, category: 'Übungsaufgabe' },
-  }, false, { ids: [imageId], previousIds: [], blobs: [[imageId, new Blob(['exercise page'], { type: 'image/jpeg' })]] });
+  await saveMaterial('exercise', subject, 'Übungsaufgabe', 'Übung');
+  await saveMaterialImages('exercise', {
+    ids: [imageId], previousIds: [], blobs: [[imageId, new Blob(['exercise page'], { type: 'image/jpeg' })]],
+  });
   const remote = new Map();
   const blobs = new Map();
   let seq = 0;
@@ -475,23 +476,27 @@ test('saves material images atomically and round-trips the remaining images in o
   const ids = ['material_first', 'material_second'];
   const jpeg = (text) => new Blob([text], { type: 'image/jpeg' });
   const images = { ids, previousIds: [], blobs: [[ids[0], jpeg('page 1')], [ids[1], jpeg('page 2')]] };
-  await assert.rejects(saveLearningNode({ ...entry, name: '' }, false, images));
+  await assert.rejects(saveMaterialImages(entry.id, images), /nicht mehr verfügbar/);
   assert.deepEqual(await db.keys('assets'), []);
-  await saveLearningNode(entry, false, images);
+  await saveLearningNode(entry);
+  await saveMaterialImages(entry.id, images);
   await collectGarbage();
   assert.equal(await (await db.get('assets', ids[0])).blob.text(), 'page 1');
 
   const third = 'material_third';
-  const edit = { id: entry.id, name: entry.name, learningArea: { category: 'Schulbuch' } };
+  await saveLearningNode({ id: entry.id, name: 'Kapitel 3', learningArea: { category: 'Hefteintrag' } }, true);
   const ordered = [third, ids[1]];
-  await saveLearningNode(edit, true, { ids: ordered, previousIds: ids, blobs: [[third, jpeg('page 3')]] });
-  await assert.rejects(saveLearningNode(edit, true, { ids: [], previousIds: ids, blobs: [] }), /zwischenzeitlich/);
+  await saveMaterialImages(entry.id, { ids: ordered, previousIds: ids, blobs: [[third, jpeg('page 3')]] });
+  await assert.rejects(saveMaterialImages(entry.id, { ids: [], previousIds: ids, blobs: [] }), /zwischenzeitlich/);
   const backup = await buildBackup();
   assert.deepEqual(Object.keys(JSON.parse(await backup.text()).assets), ordered);
 
   await reset();
   await importFile(backup);
-  assert.deepEqual((await db.get('subjects', entry.id)).learningArea.imageIds, ordered);
+  const restored = await db.get('subjects', entry.id);
+  assert.deepEqual(restored.learningArea.imageIds, ordered);
+  assert.equal(restored.name, 'Kapitel 3');
+  assert.equal(restored.learningArea.category, 'Hefteintrag');
   assert.equal(await (await db.get('assets', third)).blob.text(), 'page 3');
   assert.equal(await (await db.get('assets', ids[1])).blob.text(), 'page 2');
   await deleteSubject({ id: 'year' });

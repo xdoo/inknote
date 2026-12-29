@@ -11,8 +11,8 @@ import {
   importFile, pdfToPages, imagesToPages, exportNotePDF, touchMeta, saveSubject, saveLearningNode, deleteSubject, newPage, defaultTitle, localChanged,
 } from './notes.js';
 import { dialog, menu, popover, promptDialog, confirmDialog, progressDialog, closePopover, sheet } from './ui.js';
-import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES, materialImageIds } from './learning.js';
-import { materialImageEditor, showMaterialImages } from './material-images.js';
+import { learningTree, LEARNING_CHILD, MATERIAL_CATEGORIES } from './learning.js';
+import { attachMaterialGallery } from './material-images.js';
 import { SIZES } from './templates.js';
 import { templateGallery, templateCard } from './gallery.js';
 import { saveToDrive, backupToDrive, restoreFromDrive, driveInfo } from './drive.js';
@@ -255,15 +255,18 @@ export class Library {
     return h('section', { class: 'subject-materials', 'aria-labelledby': 'subject-materials', lang: 'de' },
       this.subjectSectionHeader('subject-materials', 'Lernmaterialien', 'Lernmaterial anlegen', () => this.editLearningNode(subject)),
       materials.length ? h('ul', { class: 'learning-tree' }, materials.map((material) => {
-        const count = materialImageIds(material).length;
-        return h('li', { class: 'set-card row wrap' },
+        const card = h('li', { class: 'set-card material-card', 'aria-label': material.name });
+        const options = h('button', { class: 'icon-btn', 'aria-label': 'Optionen für ' + material.name,
+          html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material, gallery.actions()) });
+        card.append(h('div', { class: 'row' },
           h('div', { class: 'grow material-label' },
             h('b', {}, material.name), h('div', { class: 'muted' }, material.learningArea.category),
-            this.entryTags(material)),
-          count ? h('button', { class: 'btn', onClick: (event) => showMaterialImages(material, event.currentTarget) },
-            count + (count === 1 ? ' Bild ansehen' : ' Bilder ansehen')) : null,
-          h('button', { class: 'icon-btn sm', 'aria-label': 'Optionen für ' + material.name,
-            html: icons.more, onClick: (e) => this.learningMenu(e.currentTarget, material) }));
+            this.entryTags(material)), options));
+        const gallery = attachMaterialGallery(card, material, {
+          options,
+          refresh: () => { if (this.currentFolderId() === subject.id) return this.refresh(); },
+        });
+        return card;
       }))
         : h('p', { class: 'muted' }, 'Noch keine Lernmaterialien vorhanden.'));
   }
@@ -799,7 +802,7 @@ export class Library {
     const fields = material ? await this.materialDialog(title, existing, actions)
       : { name: await promptDialog(title, existing?.name || '', actions) };
     if (!fields?.name) return;
-    const { name, category, tagSelection, images } = fields;
+    const { name, category, tagSelection } = fields;
     try {
       const entry = existing ? { id: existing.id, name } : {
         id: uid(), name, order: Date.now(), learningArea: { kind, parentId: parent?.id ?? null },
@@ -809,7 +812,7 @@ export class Library {
         entry.tagSelection = tagSelection;
       }
       else if (!existing) entry.color = FOLDER_COLORS[this.folders.length % FOLDER_COLORS.length];
-      await saveLearningNode(entry, !!existing, images);
+      await saveLearningNode(entry, !!existing);
       if (parent && !material) this.expandedLearning.add(parent.id);
       await this.refresh();
     } catch (error) {
@@ -818,7 +821,6 @@ export class Library {
   }
 
   materialDialog(title, existing, { ok, cancel }) {
-    const images = materialImageEditor(existing);
     return dialog((box, done) => {
       box.setAttribute('aria-label', title);
       box.lang = 'de';
@@ -829,20 +831,20 @@ export class Library {
       box.append(h('h3', {}, title), h('form', {
         onSubmit: (e) => {
           e.preventDefault();
-          if (images.importing) return;
-          done({ name: name.value.trim(), category: category.value, tagSelection: picker.selection(), images: images.changes() });
+          done({ name: name.value.trim(), category: category.value, tagSelection: picker.selection() });
         },
         onKeydown: (e) => { if (e.key === 'Escape') done(null); },
-      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category), picker.el, images.el,
+      }, h('label', {}, 'Titel', name), h('label', {}, 'Kategorie', category), picker.el,
       h('div', { class: 'dialog-actions' },
         h('button', { class: 'btn', type: 'button', onClick: () => done(null) }, cancel),
         h('button', { class: 'btn primary', type: 'submit' }, ok))));
-    }).finally(() => images.close());
+    });
   }
 
-  learningMenu(anchor, entry) {
+  learningMenu(anchor, entry, actions = []) {
     const kind = entry.learningArea.kind;
     menu(anchor, [
+      ...actions,
       kind === 'year' ? { label: 'Fach anlegen', icon: 'plus', onClick: () => this.editLearningNode(entry) } : null,
       { label: kind === 'material' ? 'Bearbeiten' : 'Umbenennen', icon: 'text', onClick: () => this.editLearningNode(null, entry) },
       { label: 'Löschen', icon: 'trash', danger: true, onClick: async () => {

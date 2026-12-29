@@ -144,12 +144,17 @@ simulierten API.
 
 ### Bildimport für Lernmaterialien testen
 
-Öffne nach dem lokalen Start unter **Lernbereiche** ein Fach. Lege ein
-Lernmaterial an und wähle über **Bilder hinzufügen** mehrere vorhandene
-Bilddateien aus. Tippe auf eine Vorschau und verwende **Vergrößern** und
-**Einpassen**. Speichere das Material und öffne die Galerie über **Bilder
-ansehen**. Unter **Bearbeiten** lassen sich weitere Bilder hinzufügen, Bilder
-mit den Schaltflächen ↑ und ↓ in der Liste verschieben und einzeln entfernen.
+Öffne nach dem lokalen Start unter **Lernbereiche** ein Fach und lege ein
+Lernmaterial an. Ziehe mehrere Bilddateien in den Materialcontainer oder
+wähle **Bilder hinzufügen**. Bei einer gefüllten Galerie liegt die Aktion
+im Menü des Lernmaterials. Öffne ein Thumbnail und prüfe die Navigation mit
+den Pfeilen, den Pfeiltasten oder per Wischgeste sowie **Vergrößern** und
+**Einpassen**.
+
+Ziehe ein Bild am Griff auf ein anderes Thumbnail, um es zu verschieben. Mit
+fokussiertem Griff funktioniert das auch über die linke und rechte
+Pfeiltaste. Öffne im Materialmenü **Bilder auswählen**, um einzelne oder
+alle Bilder gemeinsam zu löschen. Änderungen werden sofort gespeichert.
 
 Lade die Seite neu und prüfe die gespeicherte Reihenfolge. Melde dich zum
 Sync-Test mit demselben lokalen Konto in einem zweiten Browserprofil an.

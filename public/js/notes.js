@@ -150,10 +150,16 @@ export async function saveSubject(s) {
   localChanged();
 }
 
-export async function saveLearningNode(entry, edit, images) {
-  const saved = await db.saveLearningNode(entry, edit, images);
+export async function saveLearningNode(entry, edit) {
+  const saved = await db.saveLearningNode(entry, edit);
   localChanged();
-  if (images?.previousIds.some((id) => !images.ids.includes(id))) collectGarbage({ materialsOnly: true }).catch(() => {});
+  return saved;
+}
+
+export async function saveMaterialImages(id, images) {
+  const saved = await db.saveMaterialImages(id, images);
+  localChanged();
+  if (images.previousIds.some((id) => !images.ids.includes(id))) collectGarbage({ materialsOnly: true }).catch(() => {});
   return saved;
 }
 

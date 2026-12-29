@@ -233,7 +233,7 @@ export const db = {
       return [...byId.values()];
     }, ['notes']);
   },
-  async saveLearningNode(entry, edit = false, images) {
+  async saveLearningNode(entry, edit = false) {
     const selection = await prepareTags(entry.tagSelection);
     return recordTransaction('subjects', (store, tx, read) => read(store.getAll(), (entries) => {
       const byId = new Map(entries.map((item) => [item.id, item]));
@@ -255,14 +255,6 @@ export const db = {
         const category = entry.learningArea?.category;
         if (!MATERIAL_CATEGORIES.includes(category)) throw new Error('Die Kategorie ist ungültig.');
         node.category = category;
-        if (images) {
-          if (edit && JSON.stringify(materialImageIds(current)) !== JSON.stringify(images.previousIds)) {
-            throw new Error('Die Bilder wurden zwischenzeitlich geändert. Öffne das Lernmaterial erneut.');
-          }
-          node.imageIds = images.ids;
-          const assets = tx.objectStore('assets');
-          for (const [id, blob] of images.blobs) assets.put(assetRecord(id, blob));
-        }
       }
       const saved = {
         ...(current || entry), name, learningArea: node, updated: Math.max(Date.now(), (current?.updated || 0) + 1),
@@ -275,7 +267,25 @@ export const db = {
       };
       return node.kind === 'material' && selection
         ? resolveTags(selection, tx, read, save) : save();
-    }), ['tags', 'assets']);
+    }), ['tags']);
+  },
+  async saveMaterialImages(id, { ids, previousIds, blobs }) {
+    return recordTransaction('subjects', (subjects, tx, read) => read(subjects.get(id), (current) => {
+      if (current?.learningArea?.kind !== 'material') throw new Error('Das Lernmaterial ist nicht mehr verfügbar.');
+      const currentIds = materialImageIds(current);
+      if (currentIds.length !== previousIds.length || currentIds.some((id, index) => id !== previousIds[index])) {
+        throw new Error('Die Bilder wurden zwischenzeitlich geändert. Versuche es erneut.');
+      }
+      const assets = tx.objectStore('assets');
+      for (const [assetId, blob] of blobs) assets.put(assetRecord(assetId, blob));
+      const saved = {
+        ...current,
+        learningArea: { ...current.learningArea, imageIds: ids },
+        updated: Math.max(Date.now(), (current.updated || 0) + 1),
+      };
+      subjects.put(saved);
+      return saved;
+    }), ['assets']);
   },
   async putNoteMeta(meta) {
     return recordTransaction('notes', (notes, tx, read) => read(notes.get(meta.id), (current) => {
