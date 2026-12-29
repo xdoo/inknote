@@ -1,11 +1,9 @@
-# Deploys the app to Cloudflare Pages (inknote.pages.dev) whenever main changes.
+# Manual Cloudflare Pages deployment. Automatic deployment is disabled.
 # Needs two repository secrets: CLOUDFLARE_API_TOKEN (Account → Cloudflare Pages: Edit)
 # and CLOUDFLARE_ACCOUNT_ID.
 name: Deploy
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:

@@ -53,7 +53,11 @@ entstehen im Lauf. Externe Schriftdateien sind für die Prüffälle entbehrlich
 und werden auf Browserebene blockiert. Die Anwendung und ihr Service Worker
 laufen regulär.
 Der Testserver nutzt standardmäßig `127.0.0.1:18801` und wird beim Ende des
-Laufs mit seiner Prozessgruppe beendet. Ein anderer freier Testport ist über
+Laufs mit seiner Prozessgruppe beendet. Der GitHub-Actions-Job wird nach 20
+Minuten beendet, falls ein Testlauf festhängt. Der zuletzt geprüfte CI-Lauf
+beendete Playwright nach 6 Minuten und 44 Sekunden erfolgreich. Die zunächst
+veraltete Anzeige des laufenden Jobs kam von der verzögerten Aktualisierung
+des GitHub-Status. Ein anderer freier Testport ist über
 `INKNOTE_E2E_PORT` wählbar. Bei einem Konflikt bricht der Start ab.
 
 Für die **manuelle Abnahme** im selben Verzeichnis nach `npm ci` die lokale
