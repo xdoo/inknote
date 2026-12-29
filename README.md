@@ -100,6 +100,12 @@ The E2E command starts its own local server and database. See the
 [Playwright instructions and acceptance evidence](docs/e2e.md) for individual
 tests, headed mode, reports and failure checks.
 
+### Gemini lokal prüfen
+
+Die optionale KI-Anbindung wird serverseitig konfiguriert. Die
+[Gemini-Anleitung](docs/gemini.md) beschreibt die Einrichtung in `.dev.vars`, den
+separaten Verbindungstest und die automatisierte Abnahme.
+
 ### Baseline and verification
 
 The original revision is `203f743be88dff3ddc00779611c11064e016108f`.
