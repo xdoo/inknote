@@ -237,13 +237,17 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
         renderSelection();
       } }, h('span', { class: 'pick-mark', html: icons.check, 'aria-hidden': 'true' }), thumb);
       const cell = h('div', { class: 'card material-image-card', 'data-image-id': id, 'data-index': index }, open);
-      if (ids.length > 1) {
-        const grip = h('button', { class: 'icon-btn material-image-grip', type: 'button',
-          'aria-label': label + ' verschieben', title: 'Ziehen oder mit Pfeiltasten verschieben', html: icons.move,
-        });
-        cell.append(grip);
-        bindReorder(grip, cell, grid, (target) => reorder(index, target), () => busy || selecting);
-      }
+      const grip = h('button', { class: 'icon-btn material-image-grip', type: 'button',
+        'aria-label': label + (ids.length > 1 ? ' verschieben' : ' zum Löschen ziehen'),
+        title: ids.length > 1 ? 'Ziehen zum Verschieben oder Löschen. Mit Pfeiltasten verschieben.' : 'Zum Löschen ziehen.',
+        html: icons.move,
+      });
+      cell.append(grip);
+      bindImageDrag(grip, cell, grid, {
+        reorder: (target) => reorder(index, target),
+        remove: () => deleteImages(new Set([id])),
+        unavailable: () => busy || selecting,
+      });
       assetURL(id).then((source) => {
         if (!source) throw new Error();
         thumb.replaceChildren(h('img', { src: source, alt: '', loading: 'lazy', draggable: 'false' }));
@@ -326,8 +330,12 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   }
 
   function deleteSelection() {
+    return deleteImages(picked);
+  }
+
+  function deleteImages(removed) {
     return change(async () => {
-      await save(ids.filter((id) => !picked.has(id)));
+      await save(ids.filter((id) => !removed.has(id)));
       exitSelection();
       render();
       options.focus();
@@ -387,7 +395,7 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   ] };
 }
 
-function bindReorder(grip, cell, grid, reorder, unavailable) {
+function bindImageDrag(grip, cell, grid, { reorder, remove, unavailable }) {
   let drag;
   const index = Number(cell.dataset.index);
   grip.addEventListener('keydown', (event) => {
@@ -401,15 +409,16 @@ function bindReorder(grip, cell, grid, reorder, unavailable) {
     grip.setPointerCapture(event.pointerId);
   });
   function updateTarget() {
-    const target = document.elementFromPoint(drag.x, drag.y)?.closest('.material-image-card');
+    const target = document.elementFromPoint(drag.x, drag.y)?.closest('.material-image-card, .material-image-trash');
     const next = target?.parentElement === grid && target !== cell ? target : null;
     if (next === drag.target) return;
     drag.target?.classList.remove('drop-before', 'drop-after');
     drag.target = next;
-    if (next) next.classList.add(Number(next.dataset.index) < index ? 'drop-before' : 'drop-after');
+    drag.trash.classList.toggle('drop-active', next === drag.trash);
+    if (next && next !== drag.trash) next.classList.add(Number(next.dataset.index) < index ? 'drop-before' : 'drop-after');
   }
   function scroll() {
-    if (!grid.isConnected) { finish(); return; }
+    if (!cell.isConnected || unavailable()) { finish(); return; }
     const scroller = drag.scroller;
     const edge = scroller?.getBoundingClientRect();
     if (edge && drag.y >= edge.top - 20 && drag.y <= edge.bottom + 20) {
@@ -424,7 +433,11 @@ function bindReorder(grip, cell, grid, reorder, unavailable) {
     if (!drag.ghost) {
       if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < 6) return;
       drag.ghost = h('div', { class: 'drag-ghost', 'aria-hidden': 'true' }, 'Bild ' + (index + 1));
+      drag.trash = h('div', { class: 'card material-image-trash', 'aria-hidden': 'true' },
+        h('div', { class: 'thumb' }, h('span', { html: icons.trash }), 'Löschen'));
+      grid.append(drag.trash);
       document.body.append(drag.ghost);
+      document.addEventListener('keydown', onEscape);
       cell.classList.add('reordering');
       drag.frame = requestAnimationFrame(scroll);
     }
@@ -437,15 +450,30 @@ function bindReorder(grip, cell, grid, reorder, unavailable) {
     if (!drag) return;
     cancelAnimationFrame(drag.frame);
     drag.ghost?.remove();
+    drag.trash?.remove();
     drag.target?.classList.remove('drop-before', 'drop-after');
     cell.classList.remove('reordering');
+    document.removeEventListener('keydown', onEscape);
+    const pointerId = drag.id;
     drag = null;
+    if (grip.hasPointerCapture(pointerId)) grip.releasePointerCapture(pointerId);
+  }
+  function onEscape(event) {
+    if (event.key === 'Escape') finish();
   }
   grip.addEventListener('pointerup', (event) => {
     if (drag?.id !== event.pointerId) return;
+    if (drag.ghost) {
+      drag.x = event.clientX;
+      drag.y = event.clientY;
+      updateTarget();
+    }
     const target = drag.target;
+    const onTrash = target && target === drag.trash;
     finish();
-    if (target) reorder(Number(target.dataset.index));
+    if (unavailable()) return;
+    if (onTrash) remove();
+    else if (target) reorder(Number(target.dataset.index));
   });
   grip.addEventListener('lostpointercapture', finish);
   grip.addEventListener('pointercancel', finish);

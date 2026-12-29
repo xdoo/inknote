@@ -153,8 +153,11 @@ den Pfeilen, den Pfeiltasten oder per Wischgeste sowie **Vergrößern** und
 
 Ziehe ein Bild am Griff auf ein anderes Thumbnail, um es zu verschieben. Mit
 fokussiertem Griff funktioniert das auch über die linke und rechte
-Pfeiltaste. Öffne im Materialmenü **Bilder auswählen**, um einzelne oder
-alle Bilder gemeinsam zu löschen. Änderungen werden sofort gespeichert.
+Pfeiltaste. Beim Ziehen mit Maus oder Finger erscheint am Ende der Galerie
+ein Papierkorb. Beim Ablegen auf dem hervorgehobenen Papierkorb wird das
+Bild oder die PDF-Seite gelöscht. Beim Abbruch verschwindet der Papierkorb.
+Öffne im Materialmenü **Bilder auswählen**, um einzelne oder alle Bilder
+gemeinsam zu löschen. Änderungen werden sofort gespeichert.
 
 Lade die Seite neu und prüfe die gespeicherte Reihenfolge. Melde dich zum
 Sync-Test mit demselben lokalen Konto in einem zweiten Browserprofil an.
