@@ -9,3 +9,5 @@ Thumbs.db
 .env*
 !.dev.vars.example
 !.env.example
+/playwright-report/
+/test-results/

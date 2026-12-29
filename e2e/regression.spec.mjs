@@ -1,0 +1,116 @@
+import { test, expect, button, records, quickNote, prompt, addSubject, openSubject, useNoteList } from './support.mjs';
+
+test('REG-01 ink, undo and redo survive reopening', async ({ page }) => {
+  await page.goto('/');
+  await button(page, 'New note').click();
+  await button(page, 'Got it').click();
+  await page.getByRole('textbox', { name: 'Note title' }).fill('Handschrift');
+  const canvas = page.locator('.cv-main');
+  await expect(canvas).toBeVisible();
+  const { x, y, width, height } = await canvas.boundingBox();
+  await page.mouse.move(x + width / 2, y + height / 3);
+  await page.mouse.down();
+  await page.mouse.move(x + width / 2 + 60, y + height / 3 + 25, { steps: 10 });
+  await page.mouse.up();
+  const undo = button(page, 'Undo (2-finger tap)');
+  await expect(undo).toBeEnabled();
+  await undo.click();
+  const redo = page.getByRole('button', { name: /^Redo/ });
+  await expect(redo).toBeEnabled();
+  await redo.click();
+  await button(page, 'Back to library').click();
+  await expect(button(page, 'Open Handschrift')).toBeVisible();
+  await page.reload();
+  await button(page, 'Open Handschrift').click();
+  const [body] = await records(page, 'bodies');
+  expect(body.pages[0].items).toEqual([expect.objectContaining({ type: 'stroke', pts: expect.any(Array) })]);
+  expect(body.pages[0].items[0].pts.length).toBeGreaterThan(2);
+  await expect(page.getByRole('textbox', { name: 'Note title' })).toHaveValue('Handschrift');
+});
+
+test('REG-02 search, favorites, trash, restore and permanent deletion', async ({ page, hasTouch }) => {
+  await page.goto('/');
+  await quickNote(page, 'Einkauf', 'Rice 120\nOil 250\nTotal');
+  await quickNote(page, 'Andere Notiz', 'Andere Inhalte');
+  const nav = page.getByRole('navigation');
+  if (hasTouch) {
+    await nav.getByRole('button', { name: /^Notes / }).click();
+    await useNoteList(page);
+  }
+  const search = nav.getByRole('searchbox');
+  await search.fill('Einkauf');
+  await expect(button(page, 'Open Andere Notiz')).toHaveCount(0);
+  const note = page.locator('[data-note]').filter({ has: button(page, 'Open Einkauf') });
+  if (hasTouch) await button(note, 'Note options').tap();
+  else await note.click({ button: 'right' });
+  await button(page, 'Add to Favorites').click();
+  await expect.poll(async () => (await records(page, 'notes')).find((entry) => entry.title === 'Einkauf').starred).toBe(true);
+  await search.fill('');
+  await page.getByRole('tab', { name: 'Favorites' }).click();
+  await expect(button(page, 'Open Einkauf')).toBeVisible();
+  await expect(button(page, 'Open Andere Notiz')).toHaveCount(0);
+  await button(note, 'Note options').click();
+  await button(page, 'Delete').click();
+  await expect(button(page, 'Open Einkauf')).toHaveCount(0);
+  await nav.getByRole('button', { name: /^Recently Deleted/ }).click();
+  await expect(button(page, 'Open Einkauf')).toBeVisible();
+  await button(note, 'Open Einkauf').click();
+  await button(page, 'Restore').click();
+  await expect(button(page, 'Open Einkauf')).toHaveCount(0);
+  await button(nav, 'Home').click();
+  await button(page, 'Open Einkauf').click();
+  await expect(page.getByRole('textbox', { name: 'Note', exact: true })).toHaveValue('Rice 120\nOil 250\nTotal');
+  await expect(page.locator('.qn-info')).toContainText('Total 370');
+  await button(page, 'Back to library').click();
+  await nav.getByRole('button', { name: /^Notes / }).click();
+  await button(note, 'Note options').click();
+  await button(page, 'Delete').click();
+  await nav.getByRole('button', { name: /^Recently Deleted/ }).click();
+  await button(note, 'Open Einkauf').click();
+  await button(page, 'Delete forever').click();
+  await button(page.getByRole('dialog'), 'Cancel').click();
+  await expect(button(page, 'Open Einkauf')).toBeVisible();
+  await button(note, 'Open Einkauf').click();
+  await button(page, 'Delete forever').click();
+  await button(page.getByRole('dialog'), 'Delete').click();
+  await expect(button(page, 'Open Einkauf')).toHaveCount(0);
+  expect((await records(page, 'notes')).map((entry) => entry.title)).toEqual(['Andere Notiz']);
+  expect(await records(page, 'bodies')).toHaveLength(1);
+});
+
+
+test('REG-03 multipage template and moving notes between folders and subjects', async ({ page, hasTouch }) => {
+  await page.goto('/');
+  await addSubject(page);
+  const nav = page.getByRole('navigation');
+  await button(nav, 'New folder').click();
+  await prompt(page, 'New folder', 'Archiv', 'Create');
+  await button(nav, 'Archiv').click();
+  await button(nav, 'Gallery').click();
+  const gallery = page.getByRole('dialog');
+  await button(gallery, 'Paper').click();
+  await button(gallery, 'Grid').click();
+  await gallery.getByLabel('Number of pages').fill('2');
+  await button(gallery, 'Create note').click();
+  await button(page, 'Got it').click();
+  await page.getByRole('textbox', { name: 'Note title' }).fill('Vorlagenheft');
+  await button(page, 'Back to library').click();
+  const open = button(page, 'Open Vorlagenheft');
+  await expect(open).toBeVisible();
+  const entries = await records(page, 'subjects');
+  const [note] = await records(page, 'notes');
+  expect(note.subjectId).toBe(entries.find((entry) => entry.name === 'Archiv').id);
+  const [body] = await records(page, 'bodies');
+  expect(body.pages.map((entry) => entry.template)).toEqual(['grid', 'grid']);
+
+  if (hasTouch) await useNoteList(page);
+  await button(page, 'Note options').click();
+  await button(page, 'Move to…').click();
+  await button(page, '2026/27 / Mathematik').click();
+  await expect(open).toHaveCount(0);
+  await page.reload();
+  await openSubject(page);
+  await expect(open).toBeVisible();
+  expect((await records(page, 'notes'))[0].subjectId).toBe(entries.find((entry) => entry.name === 'Mathematik').id);
+  expect(await records(page, 'bodies')).toEqual([body]);
+});
