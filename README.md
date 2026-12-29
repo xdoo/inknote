@@ -92,19 +92,13 @@ To preview the offline frontend with Python 3, run
 `python3 -m http.server 8801 --bind 127.0.0.1 --directory public`. Use this in a
 separate session from Wrangler. Signup, login and sync require Wrangler.
 
-### Checks
+### Automated tests
 
-- Run `npm run check` in a POSIX shell to syntax-check the JavaScript under
-  `public/` and `functions/`. This works before installing dependencies.
-- With Wrangler running, run `curl -fsS http://localhost:8801/api/config`. Expect
-  `{"googleClientId":null}` when Google is unconfigured.
-- In the browser, create a handwritten note and a quick note, reload, and confirm
-  both persist. Create a local email account, then sign in with the same account
-  in a second browser profile and confirm the notes appear there. Use browser
-  offline mode after the service worker has installed and confirm you can reopen
-  a previously loaded note and save edits.
-- The baseline contains no automated test suite or lint command. The GitHub
-  Actions workflow installs dependencies and deploys to Cloudflare Pages.
+Run `npm test` for the Node.js tests, or install the Playwright browsers with
+`npx playwright install chromium firefox webkit` and run `npm run test:e2e`.
+The E2E command starts its own local server and database. See the
+[Playwright instructions and acceptance evidence](docs/e2e.md) for individual
+tests, headed mode, reports and failure checks.
 
 ### Baseline and verification
 

@@ -9,9 +9,13 @@
     "dev": "wrangler pages dev public --port 8801",
     "db:local": "wrangler d1 execute inknote --local --file schema.sql",
     "db:remote": "wrangler d1 execute inknote --remote --file schema.sql",
-    "deploy": "wrangler pages deploy public --project-name inknote --branch main --commit-dirty=true"
+    "deploy": "wrangler pages deploy public --project-name inknote --branch main --commit-dirty=true",
+    "test:e2e": "playwright test",
+    "test:e2e:report": "playwright show-report",
+    "test:e2e:mutations": "node e2e/mutations.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "fake-indexeddb": "^6.2.5",
     "wrangler": "4.148.0"
   }

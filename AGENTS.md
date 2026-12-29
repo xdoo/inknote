@@ -33,3 +33,11 @@
 - Fremde Prozesse dürfen nicht ohne Rücksprache beendet werden.
 - Zur fachlichen Abnahme sind das korrekte Arbeitsverzeichnis, der Startbefehl und die lokale URL anzugeben.
 - Die Anwendung muss sich zur Abnahme ohne manuelle Prozessbereinigung starten lassen.
+
+## Automatisierte Abnahme
+
+- Leite automatisierte Tests aus den fachlichen Akzeptanzkriterien ab und ordne jedes Kriterium den zugehörigen Tests zu. Halte Lücken und Gründe nachvollziehbar fest.
+- Ergänze für neue Funktionen und Fehlerkorrekturen einen Red-Green-Nachweis, soweit technisch möglich. Zeige zuerst den erwarteten fachlichen Fehler und anschließend den erfolgreichen Lauf mit der Umsetzung.
+- Prüfe bei neuen Tests die Aussagekraft der fachlichen Assertions, einschließlich relevanter Negativfälle, Grenzen, Abbrüche und persistierter Zustände. Belege die Fehlererkennung bei Bedarf durch gezielte temporäre Mutationen und entferne diese vollständig.
+- Führe die relevanten automatisierten Regressionstests aus. Nutze für browserrelevante Änderungen die Playwright-Suite und prüfe betroffene Browser und Bedienprofile.
+- Stelle zur fachlichen Abnahme die Befehle, Browserprofile, Ergebnisse, Testreports beziehungsweise CI-Artefakte und bekannte Lücken bereit.
