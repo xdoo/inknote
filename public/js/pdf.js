@@ -19,34 +19,55 @@ function loadPdfJs() {
   return pdfjsPromise;
 }
 
-// Render every page of a PDF file to JPEG blobs.
-// Returns [{ blob, w, h }] where w/h are page size in CSS px (96 dpi).
-export async function importPDF(file, onProgress) {
+// Keep one PDF open for previews and the final render of selected pages.
+export async function withPDF(file, usePDF) {
   const lib = await loadPdfJs();
   const data = new Uint8Array(await file.arrayBuffer());
-  const pdf = await lib.getDocument({ data }).promise;
-  const out = [];
-  for (let i = 1; i <= pdf.numPages; i++) {
-    const page = await pdf.getPage(i);
+  const task = lib.getDocument({ data, isEvalSupported: false });
+  try {
+    const pdf = await task.promise;
+    return await usePDF({
+      pageCount: pdf.numPages,
+      renderPage: (number, maxSide) => renderPDFPage(pdf, number, maxSide),
+    });
+  } finally {
+    await task.destroy();
+  }
+}
+
+async function renderPDFPage(pdf, number, maxSide) {
+  const page = await pdf.getPage(number);
+  const canvas = document.createElement('canvas');
+  try {
     const base = page.getViewport({ scale: 96 / 72 });
-    // render around 1700px wide – sharp on iPad, still small on disk
-    const scale = Math.min(3, 1700 / base.width) * (96 / 72);
-    const vp = page.getViewport({ scale });
-    const canvas = document.createElement('canvas');
-    canvas.width = Math.round(vp.width);
-    canvas.height = Math.round(vp.height);
+    // Preserve the note import's width target and limit the longest side when requested.
+    const scale = Math.min(3, 1700 / base.width, maxSide / Math.max(base.width, base.height)) * (96 / 72);
+    const viewport = page.getViewport({ scale });
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
     const ctx = canvas.getContext('2d');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    await page.render({ canvasContext: ctx, viewport: vp }).promise;
-    const blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', 0.86));
-    out.push({ blob, w: Math.round(base.width), h: Math.round(base.height) });
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.86));
+    if (!blob) throw new Error('Could not render the PDF page.');
+    return { blob, w: Math.round(base.width), h: Math.round(base.height) };
+  } finally {
     canvas.width = canvas.height = 0;
     page.cleanup();
-    onProgress && onProgress(i, pdf.numPages);
   }
-  pdf.destroy();
-  return out;
+}
+
+// Returns [{ blob, w, h }] where w/h are page size in CSS px (96 dpi).
+export function importPDF(file, onProgress) {
+  return withPDF(file, async ({ pageCount, renderPage }) => {
+    const pages = [];
+    for (let number = 1; number <= pageCount; number++) {
+      pages.push(await renderPage(number, Infinity));
+      onProgress?.(number, pageCount);
+    }
+    return pages;
+  });
 }
 
 // pages: [{ jpeg: Uint8Array, iw, ih, w, h }] – w/h in PDF points.

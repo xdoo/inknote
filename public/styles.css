@@ -932,3 +932,16 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 .material-image-viewport img:not([src]) { visibility: hidden; }
 .material-image-viewport.enlarged { touch-action: auto; }
 .material-image-viewport.enlarged img { width: 200%; height: 200%; object-position: top left; }
+
+.material-pdf-picker { min-height: 0; flex: 1; display: flex; flex-direction: column; }
+.material-pdf-picker header, .material-pdf-picker footer { padding: 12px 16px; }
+.material-pdf-picker header { overflow-wrap: anywhere; }
+.material-pdf-picker header h2, .material-pdf-picker header p { margin: 0; }
+.material-pdf-picker footer { border-top: 1px solid var(--line); }
+.material-pdf-picker footer .btn { min-height: 44px; }
+.material-pdf-pages { flex: 1; min-height: 0; overflow: auto; display: grid; align-content: start; grid-template-columns: repeat(auto-fill, minmax(min(100%, 110px), 1fr)); gap: 12px; padding: 12px 16px; }
+.material-pdf-page { display: grid; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; cursor: pointer; }
+.material-pdf-page img { width: 100%; aspect-ratio: 1; object-fit: contain; background: var(--bg); }
+.material-pdf-page img:not([src]) { visibility: hidden; }
+.material-pdf-page .row { min-height: 44px; padding: 6px; justify-content: center; }
+.material-pdf-page input { accent-color: var(--accent); }
