@@ -60,6 +60,8 @@ Für die **manuelle Abnahme** im selben Verzeichnis nach `npm ci` die lokale
 Datenbank mit `npm run db:local` vorbereiten, mit `npm run dev` starten und
 [http://localhost:8801](http://localhost:8801) öffnen.
 
+Für Kameraerfassung siehe die [fachliche Abnahme zu 2.2.4](material-camera.md).
+
 ## Akzeptanzkriterien und Prüffälle
 
 Die IDs in den Testtiteln sind mit `--grep` filterbar. Die Prüffälle
@@ -141,7 +143,7 @@ Versionsvergleich mit `main` bestätigt den unveränderten Anwendungscode.
   Mehrfingergesten auf Hardware bleiben manuell. Der Datei-Drop verwendet
   im Test einen synthetischen `DataTransfer`. Beim Ziehen in den Papierkorb
   verwendet die Suite Pointer-Eingaben.
-- Google-Anmeldung, Google Drive, Kamera, Mikrofon und die produktive
+- Google-Anmeldung, Google Drive, physische Kamera, Mikrofon und die produktive
   Cloudflare-Umgebung bleiben außerhalb dieser lokalen Suite. Die
   Synchronisierung ist für zwei Sitzungen desselben Kontos abgedeckt.
   Konflikte bei gleichzeitiger Bearbeitung und längerfristiges Wiederanlaufen

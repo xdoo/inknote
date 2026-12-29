@@ -1,6 +1,6 @@
 // The note editor: continuous page canvas, Apple Pencil / touch / mouse input,
 // tools, Procreate-style gestures, clipboard, undo, audio synced with ink.
-import { h, uid, clamp, debounce, toast, fmtTime, pickFile, saveFile, safeName, loadImage } from './util.js';
+import { h, uid, clamp, debounce, toast, fmtTime, pickFile, pickCameraPhotos, saveFile, safeName, loadImage } from './util.js';
 import { editNoteTags } from './tag-picker.js';
 import { icons } from './icons.js';
 import { settings, saveSettings, fingerDraws, applyTheme } from './settings.js';
@@ -2014,11 +2014,9 @@ export class Editor {
     if (files.length) this.insertImages(files);
   }
 
-  takePhoto() {
-    const input = h('input', { type: 'file', accept: 'image/*', capture: 'environment', style: { display: 'none' } });
-    input.addEventListener('change', () => { if (input.files.length) this.insertImages([...input.files]); input.remove(); });
-    document.body.append(input);
-    input.click();
+  async takePhoto() {
+    const files = await pickCameraPhotos();
+    if (files.length) this.insertImages(files);
   }
 
   async pickAudio() {
@@ -2060,18 +2058,12 @@ export class Editor {
   }
 
   // Camera → cleaned-up page (whiter paper, darker ink), like a document scanner.
-  scanDocument() {
-    const input = h('input', { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, style: { display: 'none' } });
-    input.addEventListener('change', async () => {
-      const files = [...input.files];
-      input.remove();
-      if (!files.length) return;
-      const pd = progressDialog('Scanning…');
-      try { this.insertPagesAfterCurrent(await imagesToPages(files, { scan: true })); } catch (e) { toast(e.message || 'Could not scan'); }
-      pd.close();
-    });
-    document.body.append(input);
-    input.click();
+  async scanDocument() {
+    const files = await pickCameraPhotos(true);
+    if (!files.length) return;
+    const pd = progressDialog('Scanning…');
+    try { this.insertPagesAfterCurrent(await imagesToPages(files, { scan: true })); } catch (e) { toast(e.message || 'Could not scan'); }
+    pd.close();
   }
 
   async insertImages(files, at, { sticker = settings.stickerImages !== false, width = 0 } = {}) {

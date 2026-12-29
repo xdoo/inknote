@@ -77,12 +77,13 @@ export function loadImage(src) {
   });
 }
 
-export function pickFile(accept, multiple = false) {
+export function pickFile(accept, multiple = false, { capture } = {}) {
   return new Promise((resolve) => {
     const input = document.createElement('input');
     input.type = 'file';
     input.accept = accept;
     input.multiple = multiple;
+    if (capture) input.setAttribute('capture', capture);
     input.style.display = 'none';
     document.body.append(input);
     input.addEventListener('change', () => {
@@ -92,6 +93,10 @@ export function pickFile(accept, multiple = false) {
     input.addEventListener('cancel', () => { resolve([]); input.remove(); }, { once: true });
     input.click();
   });
+}
+
+export function pickCameraPhotos(multiple = false) {
+  return pickFile('image/*', multiple, { capture: 'environment' });
 }
 
 // Offer a file to the user: native share sheet on iPad/phone, download elsewhere.

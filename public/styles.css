@@ -948,3 +948,14 @@ body.dragging-notes, body.dragging-notes * { cursor: grabbing !important; -webki
 .material-pdf-page img:not([src]) { visibility: hidden; }
 .material-pdf-page .row { min-height: 44px; padding: 6px; justify-content: center; }
 .material-pdf-page input { accent-color: var(--accent); }
+
+.material-image-add .btn, .material-camera .btn { min-height: 44px; }
+.material-image-add .btn { display: inline-flex; align-items: center; gap: 8px; }
+.material-camera { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.material-camera header, .material-camera footer { padding: 12px 16px; }
+.material-camera h2, .material-camera p { margin: 0; overflow-wrap: anywhere; }
+.material-camera-stage { flex: 1; min-height: 80px; position: relative; background: var(--bg); }
+.material-camera-stage video, .material-camera-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+.material-camera-stage img { background: var(--bg); }
+.material-camera footer { display: grid; gap: 10px; border-top: 1px solid var(--line); }
+.material-camera footer p:empty { display: none; }

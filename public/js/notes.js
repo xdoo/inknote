@@ -210,22 +210,34 @@ export async function pdfToPages(file, onProgress) {
 export async function preparePageImage(file, { scan = false } = {}) {
   const bmp = await createImageBitmap(file).catch(() => null);
   const url = bmp ? null : URL.createObjectURL(file);
-  const c = document.createElement('canvas');
   try {
     const img = bmp || await loadImage(url);
     const width = bmp ? img.width : img.naturalWidth;
     const height = bmp ? img.height : img.naturalHeight;
-    const k = Math.min(1, 2000 / Math.max(width, height));
-    c.width = Math.max(1, Math.round(width * k));
-    c.height = Math.max(1, Math.round(height * k));
-    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-    if (scan) enhanceScan(c);
-    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.88));
-    if (!blob) throw new Error('Could not encode image');
+    const blob = await encodePageImage(img, width, height, scan);
     return { blob, width, height };
   } finally {
     bmp?.close();
     if (url) URL.revokeObjectURL(url);
+  }
+}
+
+export function capturePageImage(video) {
+  return encodePageImage(video, video.videoWidth, video.videoHeight);
+}
+
+async function encodePageImage(source, width, height, scan = false) {
+  const c = document.createElement('canvas');
+  try {
+    const k = Math.min(1, 2000 / Math.max(width, height));
+    c.width = Math.max(1, Math.round(width * k));
+    c.height = Math.max(1, Math.round(height * k));
+    c.getContext('2d').drawImage(source, 0, 0, c.width, c.height);
+    if (scan) enhanceScan(c);
+    const blob = await new Promise((resolve) => c.toBlob(resolve, 'image/jpeg', 0.88));
+    if (!blob) throw new Error('Could not encode image');
+    return blob;
+  } finally {
     c.width = c.height = 0;
   }
 }

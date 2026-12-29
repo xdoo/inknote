@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { createServer, request } from 'node:http';
 import { once } from 'node:events';
+import { mockCamera, addCameraImage, imageColor } from './camera-support.mjs';
 import { test, expect, button, records, quickNote, addSubject, addMaterial, openSubject, imageFiles, upload } from './support.mjs';
 
 async function backupSettings(page) {
@@ -11,7 +12,8 @@ async function backupSettings(page) {
   return dialog;
 }
 
-test('BACK-01 download and restore notes, hierarchy and assets in a clean session', async ({ page, newSession }) => {
+test('BACK-01 download and restore notes, hierarchy and assets in a clean session', async ({ page, newSession, browserName }) => {
+  await mockCamera(page, browserName);
   await page.goto('/');
   await quickNote(page, 'Sicherung', 'Wichtiger Inhalt');
   await addSubject(page);
@@ -19,6 +21,7 @@ test('BACK-01 download and restore notes, hierarchy and assets in a clean sessio
   await upload(page, button(card, 'Bilder und PDFs hinzufügen'), (await imageFiles(page)).slice(0, 1));
   await expect(button(card, 'Bild 1 öffnen')).toBeVisible();
 
+  await addCameraImage(page, card, 'green');
   const settings = await backupSettings(page);
   const [download] = await Promise.all([
     page.waitForEvent('download'), button(settings, 'Export backup').click(),
@@ -27,9 +30,10 @@ test('BACK-01 download and restore notes, hierarchy and assets in a clean sessio
   const data = JSON.parse(payload);
   expect(data.format).toBe('inknote-backup');
   expect(data.subjects).toHaveLength(3);
-  const [id] = data.subjects.find((entry) => entry.name === 'Kapitel').learningArea.imageIds;
+  const [id, cameraId] = data.subjects.find((entry) => entry.name === 'Kapitel').learningArea.imageIds;
   expect(typeof data.assets[id], 'Bilddatei ist im Backup enthalten').toBe('string');
   expect(data.assets[id]).toMatch(/^data:image\/jpeg;base64,/);
+  expect(data.assets[cameraId] ?? '', 'Kameraaufnahme ist im Backup enthalten').toMatch(/^data:image\/jpeg;base64,/);
   expect(data.notes[0].body.quick.text).toBe('Wichtiger Inhalt');
 
   const restored = await newSession();
@@ -51,7 +55,11 @@ test('BACK-01 download and restore notes, hierarchy and assets in a clean sessio
     await target.reload();
     await openSubject(target);
     const restoredCard = target.getByRole('listitem', { name: 'Kapitel' });
-    await expect(restoredCard.locator('.material-image-card img')).toHaveJSProperty('naturalWidth', 64);
+    const images = restoredCard.locator('.material-image-card img');
+    await expect(images).toHaveCount(2);
+    await expect(images.nth(0)).toHaveJSProperty('naturalWidth', 64);
+    await expect(images.nth(1)).toHaveJSProperty('naturalWidth', 120);
+    expect(await imageColor(images.nth(1)), 'Kameraaufnahme wird aus dem Backup wiederhergestellt').toBe('green');
     const hierarchy = (entries) => entries.map(({ id, name, learningArea }) => ({ id, name, learningArea }));
     expect(hierarchy(await records(target, 'subjects')), 'Alle Lernbereiche werden wiederhergestellt')
       .toEqual(expect.arrayContaining(hierarchy(data.subjects)));
@@ -119,9 +127,10 @@ async function sync(page) {
   await expect(page.getByRole('navigation').getByText(/^Synced ·/)).toBeVisible();
 }
 
-test('SYNC-01 same-account sessions exchange notes, assets and deletions', async ({ page, newSession }) => {
+test('SYNC-01 same-account sessions exchange notes, assets and deletions', async ({ page, newSession, browserName }) => {
   const email = `e2e-${randomUUID()}@example.test`;
   const password = 'inknote-e2e-example';
+  await mockCamera(page, browserName);
   await page.goto('/');
   await authenticate(page, email, password, true);
   await quickNote(page, 'Synchronisiert', 'Von Gerät A');
@@ -129,6 +138,7 @@ test('SYNC-01 same-account sessions exchange notes, assets and deletions', async
   const card = await addMaterial(page);
   await upload(page, button(card, 'Bilder und PDFs hinzufügen'), (await imageFiles(page)).slice(1, 2));
   await expect(button(card, 'Bild 1 öffnen')).toBeVisible();
+  await addCameraImage(page, card, 'blue');
   await sync(page);
 
   const other = await newSession();
@@ -144,8 +154,12 @@ test('SYNC-01 same-account sessions exchange notes, assets and deletions', async
     await text.fill('Von Gerät B');
     await button(second, 'Back to library').click();
     await openSubject(second);
-    await expect(second.getByRole('listitem', { name: 'Kapitel' }).locator('.material-image-card img'))
-      .toHaveJSProperty('naturalWidth', 96);
+    const thumbnails = second.getByRole('listitem', { name: 'Kapitel' }).locator('.material-image-card');
+    await expect(thumbnails).toHaveCount(2);
+    await expect(thumbnails.nth(0).locator('img')).toHaveJSProperty('naturalWidth', 96);
+    const received = thumbnails.nth(1).locator('img');
+    await expect(received, 'Datei der Kameraaufnahme ist auf Gerät B angekommen').toHaveJSProperty('naturalWidth', 120);
+    expect(await imageColor(received), 'Kameraaufnahme ist auf Gerät B angekommen').toBe('blue');
     await button(second, 'Optionen für Kapitel').click();
     await button(second, 'Löschen').click();
     await button(second.getByRole('dialog'), 'Löschen').click();

@@ -1,6 +1,6 @@
 // Library: Notability-style sidebar (notes, folders, recently deleted) and a
 // home screen with quick actions, templates and recent notes.
-import { h, uid, timeAgo, toast, pickFile, loadScript } from './util.js';
+import { h, uid, timeAgo, toast, pickFile, pickCameraPhotos, loadScript } from './util.js';
 import { icons } from './icons.js';
 import { db } from './db.js';
 import { availableTags } from './tags.js';
@@ -649,22 +649,16 @@ export class Library {
     } catch (e) { pd.close(); toast(e.message || 'Could not import images'); }
   }
 
-  scan() {
-    const input = h('input', { type: 'file', accept: 'image/*', capture: 'environment', multiple: true, style: { display: 'none' } });
-    input.addEventListener('change', async () => {
-      const files = [...input.files];
-      input.remove();
-      if (!files.length) return;
-      const pd = progressDialog('Scanning…');
-      try {
-        const pages = await imagesToPages(files, { scan: true });
-        const meta = await createNote({ title: 'Scan ' + new Date().toLocaleDateString(), subjectId: this.currentFolderId(), pages });
-        pd.close();
-        this.openNote(meta.id);
-      } catch (e) { pd.close(); toast(e.message || 'Could not scan'); }
-    });
-    document.body.append(input);
-    input.click();
+  async scan() {
+    const files = await pickCameraPhotos(true);
+    if (!files.length) return;
+    const pd = progressDialog('Scanning…');
+    try {
+      const pages = await imagesToPages(files, { scan: true });
+      const meta = await createNote({ title: 'Scan ' + new Date().toLocaleDateString(), subjectId: this.currentFolderId(), pages });
+      pd.close();
+      this.openNote(meta.id);
+    } catch (e) { pd.close(); toast(e.message || 'Could not scan'); }
   }
 
   async importNote() { this.importFiles(await pickFile('.json,application/json', true)); }

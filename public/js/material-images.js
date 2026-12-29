@@ -1,6 +1,7 @@
 import { assetURL } from './db.js';
 import { icons } from './icons.js';
 import { materialImageIds } from './learning.js';
+import { captureMaterialPhotos } from './material-camera.js';
 import { preparePageImage, saveMaterialImages } from './notes.js';
 import { withPDF } from './pdf.js';
 import { sheet } from './ui.js';
@@ -170,8 +171,10 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   const controls = h('div', { class: 'row wrap material-image-controls' });
   const confirmation = h('div', { class: 'row wrap material-image-controls', hidden: true });
   const status = h('p', { class: 'muted material-image-status', role: 'status' });
-  const add = h('button', { class: 'btn material-image-add', type: 'button', onClick: chooseFiles }, 'Bilder und PDFs hinzufügen');
-  card.append(controls, confirmation, grid, add, status);
+  const add = h('button', { class: 'btn', type: 'button', onClick: chooseFiles }, 'Bilder und PDFs hinzufügen');
+  const camera = h('button', { class: 'btn', type: 'button', onClick: takePhotos },
+    h('span', { class: 'mi-icon', html: icons.camera, 'aria-hidden': 'true' }), 'Kamera öffnen');
+  card.append(controls, confirmation, grid, h('div', { class: 'row wrap material-image-add' }, add, camera), status);
 
   function renderSelection() {
     controls.hidden = !selecting || !confirmation.hidden;
@@ -267,7 +270,7 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
   function setBusy(value) {
     busy = value;
     card.setAttribute('aria-busy', String(value));
-    add.disabled = value;
+    add.disabled = camera.disabled = value;
     confirm.disabled = value;
     cancel.disabled = value;
     remove.disabled = value || !picked.size;
@@ -286,6 +289,21 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
 
   function chooseFiles() {
     return change(async () => importFiles(await pickFile('image/*,application/pdf,.pdf', true)));
+  }
+
+  async function takePhotos() {
+    if (busy) return;
+    await change(async () => {
+      const photos = await captureMaterialPhotos(camera, material.name);
+      await appendImages(photos.map((blob) => ['material_' + uid(), blob]));
+    });
+    if (camera.isConnected) camera.focus();
+  }
+
+  async function appendImages(blobs) {
+    if (!blobs.length) return;
+    await save([...ids, ...blobs.map(([id]) => id)], blobs);
+    render();
   }
 
   async function importPDFFile(file) {
@@ -320,8 +338,7 @@ export function attachMaterialGallery(card, material, { options, refresh }) {
         } catch { failed.push(file.name); }
       }
       if (blobs.length) {
-        await save([...ids, ...blobs.map(([id]) => id)], blobs);
-        render();
+        await appendImages(blobs);
         if (document.activeElement === document.body) options.focus();
       }
     } finally {

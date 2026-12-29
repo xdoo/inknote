@@ -47,6 +47,36 @@ const cases = [
     failure: 'Nur PDF-Seite 1 und 3 sind in Dokumentreihenfolge gespeichert',
   },
   {
+    test: 'CAM-01', file: 'public/js/material-camera.js',
+    original: 'confirmed.push(draft);',
+    changed: 'confirmed.unshift(draft);',
+    failure: 'Nur die Ersatzaufnahme erscheint vor der letzten Seite',
+  },
+  {
+    test: 'CAM-02', file: 'public/js/material-camera.js',
+    original: 'resolve(accepted ? confirmed : []);',
+    changed: 'resolve(confirmed);',
+    failure: 'Abbruch speichert auch bestätigte Entwürfe nicht',
+  },
+  {
+    test: 'CAM-03', file: 'public/js/material-camera.js',
+    original: "case 'NotAllowedError':",
+    changed: "case 'NotReadableError':",
+    failure: 'Kamerazugriff verweigert',
+  },
+  {
+    test: 'CAM-04', file: 'public/js/util.js',
+    original: "return pickFile('image/*', multiple, { capture: 'environment' });",
+    changed: "return pickFile('image/*', multiple);",
+    failure: 'Die native Fotoauswahl fordert die rückseitige Kamera an',
+  },
+  {
+    test: 'CAM-05', file: 'public/js/material-camera.js',
+    original: 'if (closed) { stop(opened); return; }',
+    changed: 'if (closed) return;',
+    failure: 'Ein verspätet gelieferter Kamerastream wird beendet',
+  },
+  {
     test: 'REG-01', file: 'public/js/editor.js',
     original: 'this.applyOp(op, 1);',
     changed: '/* redo updates history without reapplying the edit */',
@@ -81,6 +111,18 @@ const cases = [
     original: 'const ids = new Set(materialIds);',
     changed: 'const ids = new Set();',
     failure: 'Bilddatei ist im Backup enthalten',
+  },
+  {
+    test: 'BACK-01', file: 'public/js/notes.js',
+    original: 'const ids = new Set(materialIds);',
+    changed: 'const ids = new Set([...materialIds].slice(0, -1));',
+    failure: 'Kameraaufnahme ist im Backup enthalten',
+  },
+  {
+    test: 'SYNC-01', file: 'public/js/sync.js',
+    original: 'await uploadAssets(materialImageIds(s), { required: true });',
+    changed: 'await uploadAssets(materialImageIds(s).slice(0, -1), { required: true });',
+    failure: 'Datei der Kameraaufnahme ist auf Gerät B angekommen',
   },
 ];
 
